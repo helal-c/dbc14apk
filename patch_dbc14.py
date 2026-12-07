@@ -12,15 +12,15 @@ replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERF
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 36")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.5.1-dbc14"')
-replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">DBC14 Cricket</string>')
+replace("app/build.gradle", "versionCode 33", "versionCode 37")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.6-dbc14"')
+replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">Don Bradman Cricket 14</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
 s = p.read_text(encoding="utf-8")
 old = 'navigationView.setNavigationItemSelectedListener(this);'
 new = old + '''
-        navigationView.getMenu().add(0, 910014, 0, "DBC14 Home").setOnMenuItemClickListener(item -> {
+        navigationView.getMenu().add(0, 910014, 0, "Cricket Home").setOnMenuItemClickListener(item -> {
             showFragment(new DBC14HomeFragment());
             return true;
         });
@@ -57,16 +57,7 @@ method = r'''
         }
 
         com.winlator.container.ContainerManager manager = new com.winlator.container.ContainerManager(this);
-        com.winlator.container.Container selected = null;
-        for (com.winlator.container.Container c : manager.getContainers()) {
-            for (com.winlator.container.Drive drive : c.drivesIterator()) {
-                if (AppUtils.DIRECTORY_DOWNLOADS.equals(drive.path)) {
-                    if (selected == null || "DBC14".equals(c.getName())) selected = c;
-                    break;
-                }
-            }
-            if (selected != null && "DBC14".equals(selected.getName())) break;
-        }
+        com.winlator.container.Container selected = findDBC14Container(manager);
         if (selected != null) {
             launchDBC14(selected, exe);
             return;
@@ -99,6 +90,20 @@ method = r'''
             dbc14Creating = false;
             AppUtils.showToast(this, "Unable to configure DBC14.");
         }
+    }
+
+    com.winlator.container.Container findDBC14Container(com.winlator.container.ContainerManager manager) {
+        com.winlator.container.Container selected = null;
+        for (com.winlator.container.Container c : manager.getContainers()) {
+            for (com.winlator.container.Drive drive : c.drivesIterator()) {
+                if (AppUtils.DIRECTORY_DOWNLOADS.equals(drive.path)) {
+                    if (selected == null || "DBC14".equals(c.getName())) selected = c;
+                    break;
+                }
+            }
+            if (selected != null && "DBC14".equals(selected.getName())) break;
+        }
+        return selected;
     }
 
     private void launchDBC14(com.winlator.container.Container selected, java.io.File exe) {
@@ -193,3 +198,24 @@ p.write_text(s, encoding="utf-8")
 replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
     'renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));',
     'renderer.setForceWindowsFullscreen((shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1")) || (getIntent().getBooleanExtra("dbc14_mode", false) && getIntent().getBooleanExtra("dbc14_fit_window", true)));')
+
+# Cricket branding. Upstream credits and About remain available.
+root = Path(__file__).resolve().parent / "launcher"
+for name in ("DBC14PatchManager.java",):
+    Path("app/src/main/java/com/winlator", name).write_text((root / name).read_text(encoding="utf-8"), encoding="utf-8")
+Path("app/src/main/res/drawable/dbc14_icon.xml").write_text((root / "dbc14_icon.xml").read_text(encoding="utf-8"), encoding="utf-8")
+replace("app/src/main/AndroidManifest.xml", 'android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/dbc14_icon"')
+replace("app/src/main/res/layout/main_menu_header.xml", 'android:src="@drawable/logo"', 'android:src="@drawable/dbc14_icon"')
+for old, new in (("Containers", "Game environments"), ("Shortcuts", "Game shortcuts"), ("Input Controls", "Controller layouts")):
+    p = Path("app/src/main/res/values/strings.xml")
+    t = p.read_text(encoding="utf-8")
+    t = t.replace(">"+old+"</string>", ">"+new+"</string>")
+    p.write_text(t, encoding="utf-8")
+p = Path("app/src/main/res/values/styles.xml")
+t = p.read_text(encoding="utf-8")
+i = t.index('<style name="AppThemeDark"')
+j = t.index('</style>', i)
+section = t[i:j]
+for old, new in (("#0288d1", "#A5C579"), ("#505963", "#264631"), ("#3f474f", "#15281D"), ("#1b1e21", "#111C15"), ("#2d3238", "#213528"), ("#56677a", "#42634A"), ("#37424f", "#304737")):
+    section = section.replace(old, new)
+p.write_text(t[:i]+section+t[j:], encoding="utf-8")
