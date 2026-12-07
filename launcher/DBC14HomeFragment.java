@@ -105,7 +105,7 @@ public class DBC14HomeFragment extends Fragment {
         TextView heading=label("DON BRADMAN",23,PRIMARY,true);
         heading.setTypeface(Typeface.SERIF,Typeface.BOLD);text.addView(heading);
         TextView cricket=label("C R I C K E T   1 4",16,Color.rgb(200,220,136),true);text.addView(cricket);
-        text.addView(label("ANDROID COMMUNITY EDITION · v0.6.1",10,MUTED,false));
+        text.addView(label("ANDROID COMMUNITY EDITION · v0.7",10,MUTED,false));
         header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         root.addView(header);
         add(root,button("▶  Play",true,v->activity.playDBC14()),8);
@@ -180,16 +180,43 @@ public class DBC14HomeFragment extends Fragment {
         add(c,button("Advanced settings",false,v->activity.showFragment(new ContainersFragment())),8);
     }
     private void controls(){
-        LinearLayout c=card("TOUCH CONTROLLER");
+        LinearLayout c=card("CUSTOMIZE TOUCH BUTTONS");
         c.addView(toggle("Automatic virtual gamepad","touch",true));
-        c.addView(label("The built-in Virtual Gamepad has analog sticks, directional pad, A/B/X/Y and shoulder buttons. Layout can be edited in the input controls screen.",13,MUTED,false));
-        add(c,button("Edit controller profiles",false,v->activity.showFragment(new InputControlsFragment(0))),8);
+        c.addView(label("Move buttons by dragging them. Select a button and open the settings tool to adjust size, shape, opacity, label or mapping. Add or remove controls using + and −. Edits are saved automatically.",13,MUTED,false));
+        int id=prefs(activity).getInt("controller_profile_id",0);
+        c.addView(label(id>0?"Custom cricket layout selected":"Default dual-stick gamepad selected",14,PRIMARY,true));
+        add(c,button("Customize button layout",true,v->{
+            com.winlator.inputcontrols.ControlsProfile p=DBC14Controller.editable(activity,false);
+            if(p==null){AppUtils.showToast(activity,"Cannot prepare the controller layout.");return;}
+            startActivity(DBC14Controller.editor(activity,p));
+        }),8);
+        c.addView(label("Overall button opacity",14,PRIMARY,true));
+        TextView percent=label(Math.round(DBC14Controller.opacity(activity)*100)+"%",14,MUTED,false);
+        android.widget.SeekBar opacity=new android.widget.SeekBar(activity);
+        opacity.setMax(80);opacity.setProgress(Math.round(DBC14Controller.opacity(activity)*100)-20);
+        opacity.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            @Override public void onProgressChanged(android.widget.SeekBar bar,int progress,boolean fromUser){
+                percent.setText((progress+20)+"%");
+                if(fromUser)prefs(activity).edit().putFloat("dbc14_opacity",(progress+20)/100f).apply();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar){}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar){}
+        });
+        c.addView(opacity);c.addView(percent);
+        add(c,button("Reset to default layout",false,v->new AlertDialog.Builder(activity)
+            .setTitle("Reset controller layout?")
+            .setMessage("The default layout will be used on the next launch. Your previous custom profile remains saved in controller profiles.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{
+                prefs(activity).edit().remove("controller_profile_id").remove("dbc14_opacity").apply();
+                render();
+            }).show()),8);
+        add(c,button("Manage controller profiles",false,v->activity.showFragment(new InputControlsFragment(0))),8);
         LinearLayout b=card("PHYSICAL CONTROLLER");
         b.addView(label("Connect your Bluetooth gamepad in Android Settings. Confirm the button mapping in-game.",13,MUTED,false));
     }
     private String report(){
         File f=gameFolder(activity);
-        return "DBC14 v0.6.1\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+        return "DBC14 v0.7\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +"Device: "+Build.MANUFACTURER+" "+Build.MODEL+"\n"
             +"Runtime: "+(RootFS.find(activity).isValid()?"Installed":"Not installed")+"\n"
             +"Game folder: "+f.getAbsolutePath()+"\n"
