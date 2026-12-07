@@ -12,8 +12,8 @@ replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERF
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 38")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.6.1-dbc14"')
+replace("app/build.gradle", "versionCode 33", "versionCode 39")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.7-dbc14"')
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">Don Bradman Cricket 14</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
@@ -179,12 +179,9 @@ s = p.read_text(encoding="utf-8")
 old = '        if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));'
 new = '''
         if (getIntent().getBooleanExtra("dbc14_mode", false) && getIntent().getBooleanExtra("dbc14_touch", true)) {
-            for (ControlsProfile profile : inputControlsManager.getProfiles()) {
-                if ("Virtual Gamepad".equals(profile.getName())) {
-                    showInputControls(profile);
-                    break;
-                }
-            }
+            ControlsProfile profile = DBC14Controller.active(this, inputControlsManager);
+            inputControlsView.setOverlayOpacity(DBC14Controller.opacity(this));
+            if (profile != null) showInputControls(profile);
         }
 ''' + old
 assert s.count(old) == 1
@@ -201,7 +198,7 @@ replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
 
 # Cricket branding. Upstream credits and About remain available.
 root = Path(__file__).resolve().parent / "launcher"
-for name in ("DBC14PatchManager.java",):
+for name in ("DBC14PatchManager.java", "DBC14Controller.java"):
     Path("app/src/main/java/com/winlator", name).write_text((root / name).read_text(encoding="utf-8"), encoding="utf-8")
 Path("app/src/main/res/drawable/dbc14_icon.xml").write_text((root / "dbc14_icon.xml").read_text(encoding="utf-8"), encoding="utf-8")
 replace("app/src/main/AndroidManifest.xml", 'android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/dbc14_icon"')
@@ -219,3 +216,46 @@ section = t[i:j]
 for old, new in (("#0288d1", "#A5C579"), ("#505963", "#264631"), ("#3f474f", "#15281D"), ("#1b1e21", "#111C15"), ("#2d3238", "#213528"), ("#56677a", "#42634A"), ("#37424f", "#304737")):
     section = section.replace(old, new)
 p.write_text(t[:i]+section+t[j:], encoding="utf-8")
+
+# Prefer Google's own Maven repository for Android Gradle plugin. This avoids
+# trying a Google-only artifact against Maven Central (the previous run got 429).
+p = Path("build.gradle")
+t = p.read_text(encoding="utf-8")
+t = t.replace("mavenCentral()\n        google()", "google()\n        mavenCentral()")
+p.write_text(t, encoding="utf-8")
+
+p = Path("app/src/main/java/com/winlator/XServerDisplayActivity.java")
+s = p.read_text(encoding="utf-8")
+old = 'navigationView.setNavigationItemSelectedListener(this);'
+new = old + '''
+        if (getIntent().getBooleanExtra("dbc14_mode", false)) {
+            menu.add(0, 910015, 0, "Customize buttons").setOnMenuItemClickListener(item -> {
+                ControlsProfile profile = DBC14Controller.editable(this, false);
+                if (profile == null) {
+                    AppUtils.showToast(this, "Cannot prepare the controller layout.");
+                    return true;
+                }
+                drawerLayout.closeDrawers();
+                startActivityForResult(DBC14Controller.editor(this, profile), 9100);
+                return true;
+            });
+        }
+'''
+assert s.count(old) == 1
+s = s.replace(old, new)
+old = 'super.onActivityResult(requestCode, resultCode, data);'
+new = old + '''
+        if (requestCode == 9100 && getIntent().getBooleanExtra("dbc14_mode", false)) {
+            if (inputControlsView != null && inputControlsManager != null) {
+                hideInputControls();
+                inputControlsManager = new InputControlsManager(this);
+                ControlsProfile profile = DBC14Controller.active(this, inputControlsManager);
+                inputControlsView.setOverlayOpacity(DBC14Controller.opacity(this));
+                if (profile != null) showInputControls(profile);
+            }
+            return;
+        }
+'''
+assert s.count(old) == 1
+s = s.replace(old, new)
+p.write_text(s, encoding="utf-8")
