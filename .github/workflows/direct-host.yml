@@ -4,6 +4,8 @@ on:
     branches: [direct-runtime]
     paths:
       - 'direct-runtime/patch_host.py'
+      - 'direct-runtime/patch_embedded.py'
+      - 'direct-runtime/package_keyboard.py'
       - 'direct-runtime/patch_x11.py'
       - 'direct-runtime/host_session.py'
       - 'direct-runtime/direct.py'
@@ -40,7 +42,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bison flex pkg-config ninja-build xutils-dev libxml2-utils
+          sudo apt-get install -y bison flex pkg-config ninja-build xutils-dev libxml2-utils xkb-data
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           (yes || true) | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" --install 'platforms;android-34' 'ndk;29.0.14206865' 'cmake;3.22.1'
@@ -52,6 +54,9 @@ jobs:
           args=()
           if [ "$STABLE_ID" = true ]; then args+=(--release-id); fi
           python direct-runtime/patch_host.py direct-x11 --version-code "$((1000+GITHUB_RUN_NUMBER))" "${args[@]}"
+          python direct-runtime/package_keyboard.py /usr/share/X11/xkb direct-x11/lorie/src/main/assets/direct/keyboard-data.zip
+          cp /usr/share/doc/xkb-data/copyright direct-x11/lorie/src/main/assets/direct/keyboard-LICENSE.txt
+          dpkg-query -W xkb-data > direct-x11/lorie/src/main/assets/direct/keyboard-VERSION.txt
           git -C direct-x11 diff --stat
       - name: Prepare isolated test key or approved permanent release key
         env:
@@ -93,6 +98,30 @@ jobs:
           "$tools/aapt" dump badging direct-host-test/DBC14-Direct-Host-DEV.apk | tee direct-host-test/apk-info.txt
           grep -q "package: name='$DIRECT_EXPECTED_ID'" direct-host-test/apk-info.txt
           unzip -Z1 direct-host-test/DBC14-Direct-Host-DEV.apk | grep 'lib/arm64-v8a/libXlorie.so'
+          unzip -Z1 direct-host-test/DBC14-Direct-Host-DEV.apk | grep '^assets/direct/keyboard-data.zip
+          dpkg-deb -c direct-host-test/dbc14-x11-host-*-all.deb | tee direct-host-test/companion-paths.txt
+          grep -q '/bin/dbc14-x11$' direct-host-test/companion-paths.txt
+          grep -q '/libexec/dbc14-x11/loader.apk$' direct-host-test/companion-paths.txt
+          if grep -E '/bin/termux-x11($|[-/])|/libexec/termux-x11/' direct-host-test/companion-paths.txt; then exit 1; fi
+          cp direct-runtime/README.md direct-host-test/
+          cp direct-runtime/host_session.py direct-runtime/direct.py direct-runtime/display_config.py direct-host-test/
+          (cd direct-host-test && sha256sum *.apk *.deb > SHA256SUMS.txt)
+      - name: Preserve exact corresponding source and licenses
+        run: |
+          cp direct-x11/LICENSE direct-host-test/Termux-X11-LICENSE.txt
+          git -C direct-x11 rev-parse HEAD > direct-host-test/UPSTREAM.txt
+          git -C direct-x11 submodule status --recursive >> direct-host-test/UPSTREAM.txt
+          # Exclude generated objects and private keys, retain patched source and submodule sources.
+          tar --exclude='.git' --exclude='.gradle' --exclude='build' --exclude='.cxx' --exclude='*.jks' --exclude='*.p12' -czf direct-host-test/Direct-Host-corresponding-source.tar.gz -C direct-x11 .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Direct-Host-DEV-integration-only
+          path: direct-host-test/
+          if-no-files-found: error
+          retention-days: 14
+
+          "$tools/aapt" dump xmltree direct-host-test/DBC14-Direct-Host-DEV.apk AndroidManifest.xml > direct-host-test/manifest-info.txt
+          grep -q 'com.termux.x11.DirectEmbeddedService' direct-host-test/manifest-info.txt
           dpkg-deb -c direct-host-test/dbc14-x11-host-*-all.deb | tee direct-host-test/companion-paths.txt
           grep -q '/bin/dbc14-x11$' direct-host-test/companion-paths.txt
           grep -q '/libexec/dbc14-x11/loader.apk$' direct-host-test/companion-paths.txt

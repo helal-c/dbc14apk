@@ -126,7 +126,9 @@ def patch(root, release=False, version_code=1001):
     java=root/"lorie/src/main/java/com/dbc14/direct"
     for name in ("DirectUpdateActivity.java","DirectUpdateProvider.java"):
         shutil.copy2(Path(__file__).resolve().parent/"android/com/dbc14/direct"/name,java/name)
-    print("Direct Host:", app_id, "versionCode",version_code,"immersive adaptive display and verified local updater")
+    from patch_embedded import patch as patch_embedded
+    patch_embedded(root)
+    print("Direct Host:", app_id, "versionCode",version_code,"immersive adaptive display, verified updater and embedded display self-test")
 
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
