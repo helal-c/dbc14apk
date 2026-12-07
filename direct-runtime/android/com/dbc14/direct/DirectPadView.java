@@ -26,6 +26,8 @@ public final class DirectPadView extends View {
     private byte[] key;
     private int port,sequence;
     private boolean foreground, paired, visible=true;
+    private Runnable embeddedStop;
+    public void setEmbeddedStop(Runnable action){embeddedStop=action;}
     private float gain=1.1f,dead=.08f;
     private static final int LS=PadModes.LS,RS=PadModes.RS,LT=PadModes.LT,RT=PadModes.RT;
     private PadModes.Mode mode=PadModes.Mode.MENU;
@@ -166,6 +168,18 @@ public final class DirectPadView extends View {
         paint.setStyle(Paint.Style.FILL);paint.setColor(color);c.drawText(text,x,baseline,paint);
     }
     private void choose(){
+        if(embeddedStop!=null){
+            clear();send();
+            new AlertDialog.Builder(getContext()).setTitle("DBC14 touch controller")
+              .setItems(new String[]{visible?"Hide controls":"Show controls","Sensitivity: "+Math.round(gain*100)+"%","Help: "+mode.title,"Exit game"},(d,i)->{
+                if(i==0){visible=!visible;invalidate();}
+                else if(i==1)new AlertDialog.Builder(getContext()).setTitle("Analog sensitivity")
+                    .setItems(new String[]{"Precision 80%","Balanced 110%","Fast 150%"},(a,n)->{gain=new float[]{.8f,1.1f,1.5f}[n];}).show();
+                else if(i==2)new AlertDialog.Builder(getContext()).setTitle(mode.title).setMessage(mode.help+"\n\nSelect the mode tab when play changes.").setPositiveButton("OK",null).show();
+                else new AlertDialog.Builder(getContext()).setTitle("Exit game?").setMessage("Save your career in the game first. This closes the Direct runtime session.").setNegativeButton("Continue playing",null).setPositiveButton("Exit",(a,n)->{Runnable stop=embeddedStop;if(stop!=null)stop.run();}).show();
+              }).show();
+            return;
+        }
         if(!paired){pair();return;}
         new AlertDialog.Builder(getContext()).setTitle("DBC14 touch controller")
           .setItems(new String[]{visible?"Hide controls":"Show controls","Pair new session","Sensitivity: "+Math.round(gain*100)+"%","Help: "+mode.title,"Disconnect"},(dialog,which)->{
@@ -184,7 +198,7 @@ public final class DirectPadView extends View {
         byte[] newKey=PadPacket.token(token);clear();send();
         key=newKey;port=localPort;sequence=new java.security.SecureRandom().nextInt();paired=true;visible=true;mode=PadModes.Mode.MENU;send();invalidate();
     }
-    public void endLocalSession(){clear();send();paired=false;key=null;mode=PadModes.Mode.MENU;invalidate();}
+    public void endLocalSession(){clear();send();paired=false;key=null;embeddedStop=null;mode=PadModes.Mode.MENU;invalidate();}
     private void pair(){
         EditText field=new EditText(getContext());field.setSingleLine(true);
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

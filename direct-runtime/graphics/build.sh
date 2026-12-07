@@ -10,7 +10,7 @@ git init "$tmp/dxvk"
 git -C "$tmp/dxvk" fetch --depth 1 https://github.com/doitsujin/dxvk.git e4fd5e9e8d335e8a2c0814829207cbd421f7e40e
 git -C "$tmp/dxvk" checkout FETCH_HEAD
 # Preserve the release version in DXVK logs even in a shallow exact-commit clone.
-git -C "$tmp/dxvk" tag v1.10.3
+git -C "$tmp/dxvk" tag -f v1.10.3 e4fd5e9e8d335e8a2c0814829207cbd421f7e40e
 test "$(git -C "$tmp/dxvk" rev-parse HEAD)" = e4fd5e9e8d335e8a2c0814829207cbd421f7e40e
 # GCC 13+ does not expose fixed-width integer declarations through unrelated
 # standard headers. DXVK 1.10.3 assumes these declarations in several TUs.

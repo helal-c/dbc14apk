@@ -127,7 +127,7 @@ def patch(root, release=False, version_code=1001):
     resource.write_text('<?xml version="1.0" encoding="utf-8"?><paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="verified_update" path="direct-update/"/></paths>',encoding="utf-8")
     import shutil
     java=root/"lorie/src/main/java/com/dbc14/direct"
-    for name in ("DirectUpdateActivity.java","DirectUpdateProvider.java","DirectRuntimeAssets.java","DirectGameFiles.java","DirectGameImportActivity.java"):
+    for name in ("DirectUpdateActivity.java","DirectUpdateProvider.java","DirectRuntimeAssets.java","DirectGameFiles.java","DirectGameImportActivity.java","DirectDiagnosticsActivity.java"):
         shutil.copy2(Path(__file__).resolve().parent/"android/com/dbc14/direct"/name,java/name)
     from patch_embedded import patch as patch_embedded
     patch_embedded(root)

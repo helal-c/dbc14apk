@@ -31,6 +31,7 @@ final class DirectEmbeddedTest {
     private boolean receive(Message m){
         if(!bound)return true;
         String message=m.getData().getString(DirectEmbeddedService.KEY_TEXT,"");
+        if(m.what!=DirectEmbeddedService.PAIR&&!message.isEmpty())com.dbc14.direct.DirectDiagnosticsActivity.record(activity,message);
         if(m.what==DirectEmbeddedService.READY){
             IBinder b=m.getData().getBinder(DirectEmbeddedService.KEY_BINDER);
             if(b==null)return true;
@@ -38,7 +39,11 @@ final class DirectEmbeddedTest {
             if(status!=null)status.setText(message);
         }else if(m.what==DirectEmbeddedService.ERROR){fail(message);}
         else if(m.what==DirectEmbeddedService.PAIR){activity.directPair(m.getData().getInt("port"),m.getData().getString("token"));}
-        else if(m.what==DirectEmbeddedService.PLAYING){if(status!=null)status.setVisibility(View.GONE);if(stop!=null)stop.setText("STOP");}
+        else if(m.what==DirectEmbeddedService.PLAYING){
+            // The startup panel is no longer needed. Do not cover RT/RB or the face buttons.
+            // The PAD menu provides a confirmed Exit game action instead.
+            if(stop!=null&&stop.getParent() instanceof View)((View)stop.getParent()).setVisibility(View.GONE);
+        }
         else if(m.what==DirectEmbeddedService.FINISHED){stop();Toast.makeText(activity,message,Toast.LENGTH_LONG).show();}
         else if(m.what==DirectEmbeddedService.REPORT&&status!=null)status.setText(message);
         return true;
@@ -60,6 +65,7 @@ final class DirectEmbeddedTest {
         if(bound)return;
         if(activity.getLorieView().connected()||activity.service!=null){Toast.makeText(activity,"Close the external X11 session before the embedded test.",Toast.LENGTH_LONG).show();return;}
         play=game;dxvk=useDxvk;
+        com.dbc14.direct.DirectDiagnosticsActivity.record(activity,game?"Starting game runtime":"Starting embedded display self-test");
         if(game){
             float ratio=stretch?16f/9f:Math.max(1.25f,Math.min(3f,(float)Math.max(frame.getWidth(),1)/Math.max(frame.getHeight(),1)));
             renderHeight=height;renderWidth=Math.round(height*ratio/8)*8;
@@ -77,7 +83,14 @@ final class DirectEmbeddedTest {
         if(!bound){frame.removeView(panel);stop=null;status=null;Toast.makeText(activity,"Cannot bind embedded display.",Toast.LENGTH_LONG).show();return;}
         main.postDelayed(timeout,game?600000:45000);
     }
-    private void fail(String message){stop();Toast.makeText(activity,message,Toast.LENGTH_LONG).show();}
+    private void fail(String message){
+        com.dbc14.direct.DirectDiagnosticsActivity.record(activity,message);
+        stop();
+        if(!activity.isFinishing()&&!activity.isDestroyed())new android.app.AlertDialog.Builder(activity)
+            .setTitle("Direct Engine startup failed").setMessage(message)
+            .setPositiveButton("Diagnostics",(d,i)->activity.startActivity(new Intent(activity,com.dbc14.direct.DirectDiagnosticsActivity.class)))
+            .setNegativeButton("Close",null).show();
+    }
     void stop(){
         main.removeCallbacks(timeout);
         boolean wasBound=bound;bound=false;delivered=false;

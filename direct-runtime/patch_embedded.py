@@ -45,7 +45,7 @@ def patch(root):
     // Even in the case if it will fail for some reason everything will work fine''')
     once(native,".s_addr = INADDR_ANY } };",".s_addr = htonl(INADDR_LOOPBACK) } };")
     activity=java/"MainActivity.java"
-    once(activity,"    FrameLayout frm;","    FrameLayout frm;\n    private DirectEmbeddedTest directEmbedded;\n    void directPair(int port,String token){if(dbc14Pad!=null)dbc14Pad.setLocalSession(port,token);}\n    void directUnpair(){if(dbc14Pad!=null)dbc14Pad.endLocalSession();}")
+    once(activity,"    FrameLayout frm;","    FrameLayout frm;\n    private DirectEmbeddedTest directEmbedded;\n    void directPair(int port,String token){if(dbc14Pad!=null){dbc14Pad.setLocalSession(port,token);dbc14Pad.setEmbeddedStop(()->directEmbedded.stop());}}\n    void directUnpair(){if(dbc14Pad!=null)dbc14Pad.endLocalSession();}")
     once(activity,"        frm = findViewById(R.id.frame);",'''        frm = findViewById(R.id.frame);
         directEmbedded = new DirectEmbeddedTest(this, frm);
         android.widget.Button embeddedTest = new android.widget.Button(this);
@@ -59,11 +59,16 @@ def patch(root):
         android.widget.Button directPlay = new android.widget.Button(this);
         directPlay.setText(com.dbc14.direct.DirectRuntimeAssets.available(this)?"PLAY CRICKET":"PLAY (native runtime pending)");
         directPlay.setOnClickListener(v -> directEmbedded.play());
-        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(directPlay);''')
+        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(directPlay);
+        android.widget.Button directDiagnostics = new android.widget.Button(this);
+        directDiagnostics.setText("Startup diagnostics");
+        directDiagnostics.setOnClickListener(v -> {if(!directEmbedded.active()&&!getLorieView().connected())startActivity(new Intent(this,com.dbc14.direct.DirectDiagnosticsActivity.class));});
+        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(directDiagnostics);''')
     once(activity,"    protected void onDestroy() {","    protected void onDestroy() {\n        if (directEmbedded != null) directEmbedded.stop();")
     once(activity,"            boolean sent = getLorieView().requestConnection();","            if (directEmbedded == null || !directEmbedded.active()) getLorieView().requestConnection();")
     manifest=root/"lorie/src/main/AndroidManifest.xml"
-    once(manifest,'        <service android:name=".utils.KeyInterceptor"','''        <activity android:name="com.dbc14.direct.DirectGameImportActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+    once(manifest,'        <service android:name=".utils.KeyInterceptor"','''        <activity android:name="com.dbc14.direct.DirectDiagnosticsActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name="com.dbc14.direct.DirectGameImportActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <service android:name=".DirectEmbeddedService" android:process=":direct_engine" android:exported="false" />
         <service android:name=".utils.KeyInterceptor"''')
     print("Embedded display service, private authenticated X11 probe and UI patched.")
