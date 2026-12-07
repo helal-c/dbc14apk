@@ -1,3 +1,24 @@
-# DBC14 Android compatibility test
+# Don Bradman Cricket 14 — Android community edition
 
-Unofficial, experimental compatibility build using Winlator (Wine/Box64), not a native port. This repository does not distribute Don Bradman Cricket 14 game files. Use your own lawfully installed copy and retain its normal licensing requirements. Winlator source: https://github.com/brunodev85/winlator-app (LGPL-2.1). See the build workflow and test instructions in this repository.
+Unofficial compatibility launcher for your legally installed PC copy of Don Bradman Cricket 14. It is not an official Big Ant mobile release or a native port. No copyrighted game executables, textures, roster saves, or game data are distributed here.
+
+## v0.6
+- Cricket-inspired original green/gold launcher and app icon.
+- Game, Display & Graphics, Controls, Game Update and Diagnostics tabs.
+- Automatic game environment, one-tap launch, folder and ZIP import.
+- Existing display fit and config backup, virtual controller support.
+- Profile and texture ZIP imports and rollback. Import only trusted, compatible DBC14 PC mods. Latest roster/face/tournament content is not bundled or verified.
+- The user must separately supply the game files. Some mods require the latest official PC game version.
+
+## Install
+Download the GitHub Actions artifact, extract it, and install the APK. A debug signing certificate from a previous build may differ: back up game saves, patch backups and environments before replacing the APK. The package ID is retained for engine compatibility. Supply your own PC game files using the Game tab. 
+
+## Source and license
+The compatibility engine uses Winlator, Wine, Box64, Mesa/Turnip and DXVK. Upstream source: https://github.com/brunodev85/winlator-app/tree/f8a211ce7fd776de9a2642b45d166016876eaa86
+The repository's patch_dbc14.py and launcher directory contain the corresponding modifications. Upstream LICENSE (LGPL-2.1) and third-party notices apply. Engine attribution remains available under About. Original launcher badge is not the game's official publisher logo.
+
+## Patch format
+Import PMD000.SAV or a ZIP containing that profile and/or textures. Supported textures include DDS, PNG, TGA and BMP. Files must be for the PC edition. Close the game before installation. Backups are per game environment; restoring replaces progress made in the profile after the patch. For long-running career saves, also keep a separate copy outside the app.
+
+## Verification
+GitHub Actions compiles and verifies the APK signature. Gameplay, graphics, controller input, and third-party roster compatibility require device testing.
