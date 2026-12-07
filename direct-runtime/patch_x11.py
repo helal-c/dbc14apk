@@ -28,7 +28,7 @@ def patch(root):
         s=s.replace(old,new)
     target=java/"com/dbc14/direct"
     target.mkdir(parents=True,exist_ok=True)
-    for name in ("PadPacket.java","DirectPadView.java"):
+    for name in ("PadPacket.java","PadModes.java","PadLayout.java","DirectPadView.java"):
         shutil.copy2(BASE/"android/com/dbc14/direct"/name,target/name)
     activity.write_text(s,encoding="utf-8")
     print("Pinned X11 touch integration patched. No APK compiled.")

@@ -27,16 +27,22 @@ public final class DirectPadView extends View {
     private int port,sequence;
     private boolean foreground, paired, visible=true;
     private float gain=1.1f,dead=.08f;
-    private static final int LS=-1,RS=-2,LT=-3,RT=-4;
+    private static final int LS=PadModes.LS,RS=PadModes.RS,LT=PadModes.LT,RT=PadModes.RT;
+    private PadModes.Mode mode=PadModes.Mode.MENU;
+    private boolean wasConnected;
+    private final android.graphics.RectF shape=new android.graphics.RectF();
     private final Runnable tick=new Runnable(){public void run(){
         if(!foreground||!isAttachedToWindow())return;
-        if(!active()){clear();send();}else send();
-        invalidate();postDelayed(this,50);
+        boolean connected=displayConnected.getAsBoolean();
+        if(!connected&&wasConnected){clear();send();paired=false;key=null;mode=PadModes.Mode.MENU;}
+        wasConnected=connected;
+        if(!active())clear();
+        send();invalidate();postDelayed(this,50);
     }};
     private static final class Slot {
-        final String text;final int code;final float x,y,r;
+        final int code;final float x,y,r;
         int pointer=-1;float ax,ay;
-        Slot(String s,int c,float x,float y,float r){text=s;code=c;this.x=x;this.y=y;this.r=r;}
+        Slot(PadLayout.Key k){code=k.code;x=k.x;y=k.y;r=k.r;}
     }
     private static final class Message {
         final byte[] bytes;final int port;
@@ -84,59 +90,92 @@ public final class DirectPadView extends View {
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus){clear();send();}invalidate();}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
         super.onSizeChanged(w,h,oldw,oldh);clear();send();slots.clear();
-        if(w<=0||h<=0||w<=h)return;
-        float r=Math.min(h*.095f,w*.043f),stick=Math.min(h*.145f,w*.077f);
-        slots.add(new Slot("LS",LS,w*.13f,h*.74f,stick));
-        slots.add(new Slot("RS",RS,w*.70f,h*.74f,stick));
-        slots.add(new Slot("LT",LT,w*.08f,h*.14f,r));
-        slots.add(new Slot("LB",0x0100,w*.08f,h*.35f,r));
-        slots.add(new Slot("RT",RT,w*.92f,h*.14f,r));
-        slots.add(new Slot("RB",0x0200,w*.92f,h*.35f,r));
-        float f=w*.89f,cy=h*.73f;
-        slots.add(new Slot("Y",0x8000,f,cy-r*2.15f,r));
-        slots.add(new Slot("A",0x1000,f,cy+r*2.15f,r));
-        slots.add(new Slot("X",0x4000,f-r*2.15f,cy,r));
-        slots.add(new Slot("B",0x2000,f+r*2.15f,cy,r));
-        float d=w*.25f,dy=h*.34f,dr=r*.68f;
-        slots.add(new Slot("UP",1,d,dy-dr*2,dr));slots.add(new Slot("DN",2,d,dy+dr*2,dr));
-        slots.add(new Slot("L",4,d-dr*2,dy,dr));slots.add(new Slot("R",8,d+dr*2,dy,dr));
-        slots.add(new Slot("L3",0x0040,w*.32f,h*.87f,r*.70f));
-        slots.add(new Slot("R3",0x0080,w*.58f,h*.87f,r*.70f));
-        slots.add(new Slot("BACK",0x0020,w*.44f,h*.94f,r*.72f));
-        slots.add(new Slot("START",0x0010,w*.53f,h*.94f,r*.72f));
+        for(PadLayout.Key k:PadLayout.keys(w,h))slots.add(new Slot(k));
     }
-    private float menuRadius(){return Math.min(getHeight()*.065f,getWidth()*.035f);}
-    private boolean menuHit(float x,float y){return Math.hypot(x-getWidth()*.5f,y-menuRadius()*1.2f)<=menuRadius()*1.2f;}
+    private int toolbarHit(float x,float y){
+        if(!paired){
+            float r=Math.min(getHeight()*.065f,getWidth()*.035f);
+            return Math.hypot(x-getWidth()*.5f,y-r*1.2f)<=r*1.2f?0:-1;
+        }
+        return PadLayout.tab(x,y,getWidth(),getHeight());
+    }
+    private void changeMode(PadModes.Mode next){
+        clear();send();mode=next;visible=true;invalidate();
+    }
+    private int accent(int code){
+        switch(code){
+            case PadModes.A:return 0xff7ee6a1;
+            case PadModes.B:return 0xffff8c82;
+            case PadModes.X:return 0xff89c5ff;
+            case PadModes.Y:return 0xfff6d36c;
+            default:return 0xffd1e7d7;
+        }
+    }
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
         if(!foreground||!displayConnected.getAsBoolean()||getWidth()<=getHeight())return;
-        float mr=menuRadius();
-        circle(canvas,getWidth()*.5f,mr*1.2f,mr,paired?0xcc1f7050:0xcc35453d,paired?"PAD":"PAIR");
+        float w=getWidth(),h=getHeight();
+        if(!paired){
+            float r=Math.min(h*.065f,w*.035f);
+            circle(canvas,w*.5f,r*1.2f,r,0xcc35453d,0xffcfe5d1);
+            label(canvas,"PAIR",w*.5f,r*1.2f,r*1.65f,r*.55f,Color.WHITE);
+            return;
+        }
+        float left=PadLayout.barLeft(w),top=PadLayout.barTop(h),bottom=PadLayout.barBottom(h);
+        float width=(PadLayout.barRight(w)-left)/PadLayout.TABS, gap=Math.max(1f,h*.004f);
+        for(int i=0;i<PadLayout.TABS;i++){
+            boolean selected=i>0&&PadModes.Mode.values()[i-1]==mode;
+            shape.set(left+i*width+gap,top,left+(i+1)*width-gap,bottom);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(selected?0xe52c8053:0xb51c2c25);
+            canvas.drawRoundRect(shape,h*.021f,h*.021f,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1f,h*.002f));paint.setColor(selected?0xffb1efc5:0x80b7dac5);
+            canvas.drawRoundRect(shape,h*.021f,h*.021f,paint);
+            label(canvas,i==0?"PAD":PadModes.Mode.values()[i-1].shortName,shape.centerX(),shape.centerY(),width*.80f,h*.035f,Color.WHITE);
+        }
         if(!active())return;
         for(Slot s:slots){
-            circle(canvas,s.x,s.y,s.r,s.pointer<0?0x66202c28:0xbb34734e,s.text);
+            int accent=accent(s.code);
+            circle(canvas,s.x,s.y,s.r,s.pointer<0?0x95101f1a:0xe234734e,accent);
+            String caption=PadModes.label(mode,s.code),original=PadModes.original(s.code);
             if(s.code==LS||s.code==RS){
-                paint.setColor(0x99b0cbb3);paint.setStyle(Paint.Style.FILL);
-                canvas.drawCircle(s.x+s.ax*s.r*.58f,s.y-s.ay*s.r*.58f,s.r*.34f,paint);
+                paint.setColor(0x7096c3a6);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1f,s.r*.02f));
+                canvas.drawCircle(s.x,s.y,s.r*.73f,paint);
+                float tx=s.x+s.ax*s.r*.50f,ty=s.y-s.ay*s.r*.50f;
+                circle(canvas,tx,ty,s.r*.34f,0xd548795e,0xffbcebc9);
+                label(canvas,original,s.x,s.y-s.r*.73f,s.r*1.6f,s.r*.22f,0xffd2e4d7);
+                label(canvas,caption,s.x,s.y+s.r*.75f,s.r*1.83f,s.r*.25f,Color.WHITE);
+            }else if(caption.equals(original)){
+                label(canvas,caption,s.x,s.y,s.r*1.62f,s.r*.58f,accent);
+            }else{
+                label(canvas,original,s.x,s.y-s.r*.32f,s.r*1.45f,s.r*.32f,accent);
+                label(canvas,caption,s.x,s.y+s.r*.27f,s.r*1.72f,s.r*.44f,Color.WHITE);
             }
         }
     }
-    private void circle(Canvas c,float x,float y,float r,int fill,String text){
+    private void circle(Canvas c,float x,float y,float r,int fill,int border){
         paint.setStyle(Paint.Style.FILL);paint.setColor(fill);c.drawCircle(x,y,r,paint);
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1.5f,r*.045f));paint.setColor(0xaacfe5d1);c.drawCircle(x,y,r,paint);
-        paint.setStyle(Paint.Style.FILL);paint.setTextSize(Math.min(r*.58f,r*2.7f/Math.max(1,text.length())));paint.setTextAlign(Paint.Align.CENTER);paint.setColor(Color.WHITE);
-        c.drawText(text,x,y-(paint.ascent()+paint.descent())/2,paint);
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1.5f,r*.05f));paint.setColor(border);c.drawCircle(x,y,r,paint);
+    }
+    private void label(Canvas c,String text,float x,float y,float width,float size,int color){
+        paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
+        paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(Math.max(1f,size));
+        float m=paint.measureText(text);
+        if(m>width&&width>0)paint.setTextSize(paint.getTextSize()*width/m);
+        float baseline=y-(paint.ascent()+paint.descent())*.5f;
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1f,paint.getTextSize()*.12f));paint.setColor(0xdd101b16);c.drawText(text,x,baseline,paint);
+        paint.setStyle(Paint.Style.FILL);paint.setColor(color);c.drawText(text,x,baseline,paint);
     }
     private void choose(){
         if(!paired){pair();return;}
         new AlertDialog.Builder(getContext()).setTitle("DBC14 touch controller")
-          .setItems(new String[]{visible?"Hide controls":"Show controls","Pair new session","Sensitivity: "+Math.round(gain*100)+"%","Disconnect"},(dialog,which)->{
+          .setItems(new String[]{visible?"Hide controls":"Show controls","Pair new session","Sensitivity: "+Math.round(gain*100)+"%","Help: "+mode.title,"Disconnect"},(dialog,which)->{
             clear();send();
             if(which==0)visible=!visible;
             else if(which==1)pair();
             else if(which==2)new AlertDialog.Builder(getContext()).setTitle("Analog sensitivity")
               .setItems(new String[]{"Precision 80%","Balanced 110%","Fast 150%"},(d,i)->{gain=new float[]{.8f,1.1f,1.5f}[i];}).show();
-            else {paired=false;key=null;}
+            else if(which==3)new AlertDialog.Builder(getContext()).setTitle(mode.title).setMessage(mode.help+"\n\nTap a mode tab to change labels. Game state is not auto-detected.").setPositiveButton("OK",null).show();
+            else {paired=false;key=null;mode=PadModes.Mode.MENU;}
             invalidate();
           }).show();
     }
@@ -152,7 +191,7 @@ public final class DirectPadView extends View {
                 if(code.length!=2)throw new IllegalArgumentException();
                 int p=Integer.parseInt(code[0]);if(p<1024||p>65535)throw new IllegalArgumentException();
                 byte[] newKey=PadPacket.token(code[1]);clear();send();
-                key=newKey;port=p;sequence=new java.security.SecureRandom().nextInt();paired=true;visible=true;send();invalidate();
+                key=newKey;port=p;sequence=new java.security.SecureRandom().nextInt();paired=true;visible=true;mode=PadModes.Mode.MENU;send();invalidate();
             }catch(IllegalArgumentException e){new AlertDialog.Builder(getContext()).setMessage("Invalid pairing code. Use the launcher code exactly.").setPositiveButton("OK",null).show();}
           }).show();
     }
@@ -164,13 +203,21 @@ public final class DirectPadView extends View {
     }
     @Override public boolean onTouchEvent(MotionEvent event){
         if(!foreground||!displayConnected.getAsBoolean()||getWidth()<=getHeight())return false;
-        int action=event.getActionMasked(),index=event.getActionIndex(),id=event.getPointerId(index);
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_CANCEL){clear();send();invalidate();return true;}
+        if(event.getPointerCount()==0)return false;
+        int index=event.getActionIndex(),id=event.getPointerId(index);
         float x=event.getX(index),y=event.getY(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN){
-            if(menuHit(x,y)){if(action==MotionEvent.ACTION_DOWN)choose();return true;}
+            int tab=toolbarHit(x,y);
+            if(tab>=0){
+                // A toolbar tap must not interrupt an existing analog gesture.
+                if(action==MotionEvent.ACTION_DOWN){if(tab==0)choose();else changeMode(PadModes.Mode.values()[tab-1]);}
+                return true;
+            }
             if(!active())return false;
             Slot hit=null;double closest=Double.MAX_VALUE;
-            for(Slot s:slots){double dist=Math.hypot(x-s.x,y-s.y)/s.r;if(s.pointer<0&&dist<=1.15&&dist<closest){hit=s;closest=dist;}}
+            for(Slot s:slots){double dist=Math.hypot(x-s.x,y-s.y)/s.r;if(s.pointer<0&&dist<=PadLayout.HIT&&dist<closest){hit=s;closest=dist;}}
             if(hit==null)return action!=MotionEvent.ACTION_DOWN;
             hit.pointer=id;update(hit,x,y);requestUnbufferedDispatch(event);
             if(hit.code!=LS&&hit.code!=RS)performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);

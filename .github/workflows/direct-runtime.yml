@@ -29,15 +29,16 @@ jobs:
       - name: Validate Java and native packet codec
         run: |
           mkdir -p codec-test
-          javac -d codec-test direct-runtime/android/com/dbc14/direct/PadPacket.java direct-runtime/android/com/dbc14/direct/PadPacketTest.java
+          javac -d codec-test direct-runtime/android/com/dbc14/direct/PadPacket.java direct-runtime/android/com/dbc14/direct/PadPacketTest.java direct-runtime/android/com/dbc14/direct/PadModes.java direct-runtime/android/com/dbc14/direct/PadLayout.java direct-runtime/android/com/dbc14/direct/PadModesTest.java
           java -cp codec-test com.dbc14.direct.PadPacketTest
+          java -cp codec-test com.dbc14.direct.PadModesTest
           gcc -std=c11 -Wall -Wextra -Werror direct-runtime/input/test_protocol.c -o codec-test/test-protocol
           codec-test/test-protocol
       - name: Check Android view and pinned X11 integration
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$SDKMANAGER" --install 'platforms;android-34'
-          javac -source 8 -target 8 -cp "$ANDROID_HOME/platforms/android-34/android.jar" -d codec-test direct-runtime/android/com/dbc14/direct/PadPacket.java direct-runtime/android/com/dbc14/direct/DirectPadView.java
+          javac -source 8 -target 8 -cp "$ANDROID_HOME/platforms/android-34/android.jar" -d codec-test direct-runtime/android/com/dbc14/direct/PadPacket.java direct-runtime/android/com/dbc14/direct/PadModes.java direct-runtime/android/com/dbc14/direct/PadLayout.java direct-runtime/android/com/dbc14/direct/DirectPadView.java
           git init x11-upstream
           git -C x11-upstream fetch --depth 1 https://github.com/termux/termux-x11.git cc507ac9659b74b48a8cb97363128f1fdb827bd1
           git -C x11-upstream checkout FETCH_HEAD
