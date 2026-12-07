@@ -14,6 +14,9 @@ import org.json.JSONObject;
 final class DBC14Controller {
     private static final String PROFILE = "controller_profile_id";
     private static final String ASSET = "dbc14/mobile.icp";
+    private static final String REV = "dbc14_layout_revision";
+    private static final int REVISION = 2;
+    private static final String LEGACY = "dbc14_previous_profile_id";
     private static SharedPreferences prefs(Context context) { return DBC14HomeFragment.prefs(context); }
 
     private static JSONObject template(Context context) throws Exception {
@@ -67,12 +70,16 @@ final class DBC14Controller {
     static ControlsProfile active(Context context, InputControlsManager manager) {
         manager.getProfiles();
         int id = prefs(context).getInt(PROFILE, 0);
+        if (prefs(context).getInt(REV, 0) < REVISION) {
+            ControlsProfile updated = newStadium(context, manager, true);
+            if (updated != null) return updated;
+        }
         if (id > 0) {
             ControlsProfile old = manager.getProfile(id);
             if (old != null) return migrate(context, manager, old);
         }
         try {
-            ControlsProfile mobile = importLayout(context, manager, template(context), "Mobile v1.2");
+            ControlsProfile mobile = newStadium(context, manager, false);
             if (mobile != null) return mobile;
         } catch (Exception ignored) {}
         for (ControlsProfile p : manager.getProfiles()) {
@@ -81,14 +88,43 @@ final class DBC14Controller {
         return null;
     }
 
+    private static ControlsProfile newStadium(Context context, InputControlsManager manager, boolean preserveOld) {
+        int oldId = prefs(context).getInt(PROFILE, 0);
+        try {
+            ControlsProfile p = importLayout(context, manager, template(context), "Stadium v1.3");
+            if (p != null) {
+                SharedPreferences.Editor edit = prefs(context).edit().putInt(REV, REVISION).putBoolean("dbc14_modern_skin", true);
+                if (preserveOld && oldId > 0 && oldId != p.id && manager.getProfile(oldId) != null && !prefs(context).contains(LEGACY)) edit.putInt(LEGACY, oldId);
+                edit.apply();
+            }
+            return p;
+        } catch (Exception e) { return null; }
+    }
+
+    static boolean useStadium(Context context) {
+        InputControlsManager manager = new InputControlsManager(context);
+        manager.getProfiles();
+        ControlsProfile p = newStadium(context, manager, true);
+        if (p == null) return false;
+        prefs(context).edit().putBoolean("touch", true).putFloat("dbc14_opacity", .82f).apply();
+        return true;
+    }
+
+    static boolean restorePrevious(Context context) {
+        InputControlsManager manager = new InputControlsManager(context);
+        int id = prefs(context).getInt(LEGACY, 0);
+        if (id <= 0 || manager.getProfile(id) == null) return false;
+        prefs(context).edit().putInt(PROFILE,id).putInt(REV, REVISION).putBoolean("touch",true).putBoolean("dbc14_modern_skin",false).apply();
+        return true;
+    }
+
     static ControlsProfile editable(Context context, boolean fresh) {
         InputControlsManager manager = new InputControlsManager(context);
         manager.getProfiles();
         ControlsProfile p;
         if (!fresh) p = active(context, manager);
         else {
-            try { p = importLayout(context, manager, template(context), "Mobile v1.2"); }
-            catch (Exception e) { return null; }
+            p = newStadium(context, manager, true);
         }
         if (p != null) prefs(context).edit().putBoolean("touch", true).apply();
         return p;
@@ -101,6 +137,6 @@ final class DBC14Controller {
     }
 
     static float opacity(Context context) {
-        return Math.max(0.2f, Math.min(1f, prefs(context).getFloat("dbc14_opacity", 0.65f)));
+        return Math.max(0.2f, Math.min(1f, prefs(context).getFloat("dbc14_opacity", 0.82f)));
     }
 }

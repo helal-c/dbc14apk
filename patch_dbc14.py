@@ -13,8 +13,8 @@ replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERF
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 41")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "1.2-dbc14"')
+replace("app/build.gradle", "versionCode 33", "versionCode 42")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "1.3-dbc14"')
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">Don Bradman Cricket 14</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
@@ -202,6 +202,7 @@ new = '''
         if (getIntent().getBooleanExtra("dbc14_mode", false)) {
             inputControlsView.setDBC14Mode(true);
             android.content.SharedPreferences cp = DBC14HomeFragment.prefs(this);
+            inputControlsView.setDBC14ModernSkin(cp.getBoolean("dbc14_modern_skin", true));
             int labels = 0;
             try { labels = Integer.parseInt(cp.getString("dbc14_labels", "0")); } catch (Exception ignored) {}
             inputControlsView.setDBC14Labels(labels);
@@ -210,6 +211,7 @@ new = '''
         }
         if (getIntent().getBooleanExtra("dbc14_mode", false) && getIntent().getBooleanExtra("dbc14_touch", true)) {
             ControlsProfile profile = DBC14Controller.active(this, inputControlsManager);
+            inputControlsView.setDBC14ModernSkin(DBC14HomeFragment.prefs(this).getBoolean("dbc14_modern_skin", true));
             inputControlsView.setOverlayOpacity(DBC14Controller.opacity(this));
             if (profile != null) showInputControls(profile);
         }
@@ -259,6 +261,15 @@ s = p.read_text(encoding="utf-8")
 old = 'navigationView.setNavigationItemSelectedListener(this);'
 new = old + '''
         if (getIntent().getBooleanExtra("dbc14_mode", false)) {
+            menu.add(0, 910018, 3, "Switch touch style (Stadium / Classic)").setOnMenuItemClickListener(item -> {
+                if (inputControlsView != null) {
+                    boolean modern = !DBC14HomeFragment.prefs(this).getBoolean("dbc14_modern_skin", true);
+                    DBC14HomeFragment.prefs(this).edit().putBoolean("dbc14_modern_skin", modern).apply();
+                    inputControlsView.setDBC14ModernSkin(modern);
+                    AppUtils.showToast(this, modern ? "Stadium style" : "Classic style");
+                }
+                drawerLayout.closeDrawers(); return true;
+            });
             menu.add(0, 910017, 2, "Cricket control labels").setOnMenuItemClickListener(item -> {
                 if (inputControlsView != null) new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Control labels only").setItems(com.winlator.inputcontrols.DBC14MobileControls.MODES, (dialog, which) -> {
                     DBC14HomeFragment.prefs(this).edit().putString("dbc14_labels", String.valueOf(which)).apply();
@@ -384,3 +395,10 @@ replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java", "   
 replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java", "                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);", "                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);\n                String cricketLabel = inputControlsView.dbc14Label(getBindingAt(0));\n                if (cricketLabel != null) { paint.setStyle(Paint.Style.FILL); paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(snappingSize * 1.45f); canvas.drawText(cricketLabel, cx, cy + boundingBox.height()*0.43f, paint); paint.setStyle(Paint.Style.STROKE); }")
 
 replace("app/src/main/AndroidManifest.xml", "    <uses-permission android:name=\"android.permission.INTERNET\"/>", "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"/>")
+
+# v1.3: original Stadium touch drawing layer, no change to gamepad mapping.
+Path("app/src/main/java/com/winlator/inputcontrols/DBC14PadSkin.java").write_text((root / "DBC14PadSkin.java").read_text(encoding="utf-8"), encoding="utf-8")
+
+replace("app/src/main/java/com/winlator/widget/InputControlsView.java", "    private boolean dbc14Mode, dbc14Monitor, dbc14Haptic;", "    private boolean dbc14Mode, dbc14Monitor, dbc14Haptic;\n    private boolean dbc14ModernSkin = true;\n    private final com.winlator.inputcontrols.DBC14PadSkin dbc14PadSkin = new com.winlator.inputcontrols.DBC14PadSkin();\n    public void setDBC14ModernSkin(boolean modern) { dbc14ModernSkin = modern; invalidate(); }\n    public boolean useDBC14ModernSkin() { return dbc14Mode && dbc14ModernSkin && !editMode; }\n    public com.winlator.inputcontrols.DBC14PadSkin getDBC14PadSkin() { return dbc14PadSkin; }")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java", "    public void draw(Canvas canvas) {\n        int snappingSize", "    public void draw(Canvas canvas) {\n        if (inputControlsView.useDBC14ModernSkin()) {\n            Binding first = getBindingAt(0);\n            boolean supported = type == Type.BUTTON || type == Type.STICK || type == Type.D_PAD;\n            if (supported && first.isGamepad()) {\n                String caption = type == Type.BUTTON ? getDisplayText() : inputControlsView.dbc14Label(first);\n                if (type == Type.STICK && (caption == null || caption.isEmpty()))\n                    caption = first == Binding.GAMEPAD_RIGHT_THUMB_UP ? \"RS / SHOT\" : \"LS / AIM\";\n                if (inputControlsView.getDBC14PadSkin().draw(canvas, type, shape, getBoundingBox(), first, caption, currentPosition, states,\n                    propertyFlags.isSet(FLAG_PRESSED), opacity * inputControlsView.getOverlayOpacity())) return;\n            }\n        }\n        int snappingSize")

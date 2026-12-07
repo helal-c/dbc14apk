@@ -105,7 +105,7 @@ public class DBC14HomeFragment extends Fragment {
         TextView heading=label("DON BRADMAN",23,PRIMARY,true);
         heading.setTypeface(Typeface.SERIF,Typeface.BOLD);text.addView(heading);
         TextView cricket=label("C R I C K E T   1 4",16,Color.rgb(200,220,136),true);text.addView(cricket);
-        text.addView(label("MOBILE EDITION · v1.2",10,MUTED,false));
+        text.addView(label("MOBILE EDITION · v1.3",10,MUTED,false));
         header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         root.addView(header);
         add(root,button("▶  PLAY CRICKET",true,v->{if(!importing)activity.playDBC14();}),8);
@@ -194,7 +194,11 @@ public class DBC14HomeFragment extends Fragment {
         add(c,button("Advanced settings",false,v->activity.showFragment(new ContainersFragment())),8);
     }
     private void controls(){
-        LinearLayout c=card("CUSTOMIZE TOUCH BUTTONS");
+        LinearLayout c=card("STADIUM TOUCH CONTROLLER");
+        c.addView(label("New filled dual-stick layout, colored ABXY, rounded shoulder buttons and a clear pressed state. The original gamepad mappings are preserved.",14,PRIMARY,true));
+        add(c,button("Use new Stadium layout",true,v->{if(DBC14Controller.useStadium(activity)){AppUtils.showToast(activity,"New layout selected. Tap Play.");render();}else AppUtils.showToast(activity,"Could not load Stadium layout.");}),6);
+        c.addView(toggle("Modern Stadium skin (off = classic)","dbc14_modern_skin",true));
+        add(c,button("Restore previous saved layout",false,v->{if(DBC14Controller.restorePrevious(activity)){AppUtils.showToast(activity,"Previous profile restored.");render();}else AppUtils.showToast(activity,"No older profile was saved.");}),6);
         c.addView(toggle("Automatic virtual gamepad","touch",true));
         c.addView(label("Move buttons by dragging them. Select a button and open the settings tool to adjust size, shape, opacity, label or mapping. Add or remove controls using + and −. Edits are saved automatically.",13,MUTED,false));
         c.addView(toggle("Touch vibration","dbc14_haptic",true));
@@ -228,8 +232,7 @@ public class DBC14HomeFragment extends Fragment {
             .setTitle("Reset controller layout?")
             .setMessage("A fresh mobile dual-stick layout will be created on the next launch. Your previous custom profile remains saved in controller profiles.")
             .setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{
-                prefs(activity).edit().remove("controller_profile_id").remove("dbc14_opacity").putBoolean("touch",true).apply();
-                render();
+                if(DBC14Controller.useStadium(activity))render();else AppUtils.showToast(activity,"Could not reset the layout.");
             }).show()),8);
         add(c,button("Manage controller profiles",false,v->activity.showFragment(new InputControlsFragment(0))),8);
         LinearLayout b=card("PHYSICAL CONTROLLER");
@@ -306,7 +309,7 @@ public class DBC14HomeFragment extends Fragment {
     }
     private String report(){
         File f=gameFolder(activity);
-        return "DBC14 v1.2\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+        return "DBC14 v1.3\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +"Device: "+Build.MANUFACTURER+" "+Build.MODEL+"\n"
             +"Runtime: "+(RootFS.find(activity).isValid()?"Installed":"Not installed")+"\n"
             +"Game folder: "+f.getAbsolutePath()+"\n"

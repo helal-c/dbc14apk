@@ -1,3 +1,10 @@
+## v1.3 – Stadium touch layout
+
+- New in-game filled dual joystick rings, color-coded ABXY, rounded shoulder buttons, D-pad direction highlighting and press feedback; existing XInput bindings are unchanged.
+- Existing saved profiles are retained. First launch migrates to a new Stadium profile once. Controls → Use new Stadium layout resets it explicitly; Restore previous saved layout switches back if available.
+- Use the modern/classic toggle on the launcher or switch style from the in-game menu. The profile editor retains its upstream editing appearance.
+- Source layout rectangle bounds checked at 16:9 through 2.4:1. Device rendering, touch behavior and gameplay remain acceptance tests.
+
 # Don Bradman Cricket 14 — Android community edition
 
 Unofficial compatibility launcher for your legally installed PC copy of Don Bradman Cricket 14. It is not an official Big Ant mobile release or a native port. No copyrighted game executables, textures, roster saves, or game data are distributed here.
