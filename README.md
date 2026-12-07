@@ -2,6 +2,15 @@
 
 Unofficial compatibility launcher for your legally installed PC copy of Don Bradman Cricket 14. It is not an official Big Ant mobile release or a native port. No copyrighted game executables, textures, roster saves, or game data are distributed here.
 
+## v1.2 – Combined mobile update
+- Manual Classic/Batting/Bowling/Fielding label modes; mappings are unchanged. Labels are guidance and must be checked against the PC game control help.
+- Analog gain/dead-zone controls, optional touch vibration, 540p/720p/1080p profiles, FPS/RAM/CPU HUD and keep-awake setting.
+- Quick access dashboard, safe graphics recovery preset, existing roster import and rollback.
+- Portable top-level SAV/config ZIP backups in Download/DBC14-SaveBackups, daily pre-launch backups, restore with pre-restore backup.
+- User-initiated release check and verified APK download/installer. Requires a public release containing DBC14-Mobile.apk with GitHub SHA-256 digest and the same signing key; CI debug artifacts are not signed release updates.
+- Android Recents resumes existing sessions; no guarantee of resume after process termination. No new game data included.
+- Device gameplay, save round trip, update signing and performance remain acceptance tests.
+
 ## v0.8 – Mobile gameplay test
 - Dedicated absolute left/right analog sticks, phone-oriented layout and retained triggers, buttons and D-pad.
 - Existing four-direction trackpad profiles are migrated into a separate copy; old profiles and game saves are retained. Reset creates a fresh profile.

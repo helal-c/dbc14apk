@@ -40,7 +40,7 @@ import java.util.zip.ZipInputStream;
 
 /** Game-specific launcher. Imports owned data without replacing the user's original folder. */
 public class DBC14HomeFragment extends Fragment {
-    private static final int FOLDER = 8101, ZIP = 8102, PATCH_ZIP = 8103, PATCH_SAVE = 8104;
+    private static final int FOLDER = 8101, ZIP = 8102, PATCH_ZIP = 8103, PATCH_SAVE = 8104, SAVE_RESTORE = 8105;
     private static final int BG = Color.rgb(12,20,17), PANEL = Color.rgb(23,37,29),
         BORDER = Color.rgb(65,91,66), PRIMARY = Color.rgb(239,242,226),
         MUTED = Color.rgb(163,190,158), ACCENT = Color.rgb(37,91,57);
@@ -105,10 +105,10 @@ public class DBC14HomeFragment extends Fragment {
         TextView heading=label("DON BRADMAN",23,PRIMARY,true);
         heading.setTypeface(Typeface.SERIF,Typeface.BOLD);text.addView(heading);
         TextView cricket=label("C R I C K E T   1 4",16,Color.rgb(200,220,136),true);text.addView(cricket);
-        text.addView(label("ANDROID COMMUNITY EDITION · v0.8",10,MUTED,false));
+        text.addView(label("MOBILE EDITION · v1.2",10,MUTED,false));
         header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         root.addView(header);
-        add(root,button("▶  Play",true,v->activity.playDBC14()),8);
+        add(root,button("▶  PLAY CRICKET",true,v->{if(!importing)activity.playDBC14();}),8);
         HorizontalScrollView strip=new HorizontalScrollView(activity); strip.setHorizontalScrollBarEnabled(false);
         tabs=new LinearLayout(activity); tabs.setOrientation(LinearLayout.HORIZONTAL); strip.addView(tabs);
         add(root,strip,12);
@@ -122,7 +122,7 @@ public class DBC14HomeFragment extends Fragment {
     private void render() {
         if (tabs==null || body==null) return;
         tabs.removeAllViews();
-        String[] names={"Game","Display & graphics","Controls","Game update","Diagnostics"};
+        String[] names={"Game","Graphics","Controls","Roster","Diagnostics","Saves","App update"};
         for(int i=0;i<names.length;i++){
             final int n=i;
             Button b=button(names[i],i==activeTab,v->{activeTab=n;render();}); b.setTextSize(12); b.setPadding(dp(12),0,dp(12),0);
@@ -130,13 +130,21 @@ public class DBC14HomeFragment extends Fragment {
         }
         body.removeAllViews();
         body.addView(label(names[activeTab],23,PRIMARY,true));
-        if(activeTab==0) game(); else if(activeTab==1) graphics(); else if(activeTab==2) controls(); else if(activeTab==3) updates(); else diagnostics();
+        if(activeTab==0) game(); else if(activeTab==1) graphics(); else if(activeTab==2) controls(); else if(activeTab==3) updates(); else if(activeTab==4) diagnostics(); else if(activeTab==5) saves(); else appUpdate();
     }
     private void game(){
         File f=gameFolder(activity);
         LinearLayout status=card("");
-        status.addView(label("Don Bradman Cricket 14",17,PRIMARY,true));
+        status.addView(label("MATCH DAY  •  DBC14 MOBILE",17,PRIMARY,true));
         status.addView(label(ready(f)?"Game files found • Ready to try":"Game files missing",14,ready(f)?Color.rgb(135,219,171):Color.rgb(238,185,117),false));
+        LinearLayout quick=card("QUICK ACCESS");
+        String[] names={"Graphics & FPS","Touch controls","Roster & kits","Save manager","App updates","Diagnostics"};
+        int[] destinations={1,2,3,5,6,4};
+        for(int i=0;i<names.length;i+=2){
+            LinearLayout pair=new LinearLayout(activity);
+            for(int j=i;j<i+2;j++){final int tab=destinations[j]; Button b=button(names[j],false,v->{activeTab=tab;render();}); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(58),1);lp.setMargins(dp(3),dp(3),dp(3),dp(3));pair.addView(b,lp);}
+            quick.addView(pair);
+        }
         LinearLayout files=card("GAME FILES");
         files.addView(label(f.getAbsolutePath(),13,PRIMARY,false));
         files.addView(label("Choose your installed game folder or a ZIP archive. Imports create a separate local copy; the original is not removed.",13,MUTED,false));
@@ -167,8 +175,12 @@ public class DBC14HomeFragment extends Fragment {
         LinearLayout c=card("DISPLAY & PERFORMANCE");
         add(c,button("Smooth play · 540p",true,v->{ prefs(activity).edit().putString("resolution","960x540").putString("preset","STABILITY").putBoolean("sync_resolution",true).putBoolean("fit_window",true).apply(); render(); }),4);
         add(c,button("Balanced play · 720p",false,v->{ prefs(activity).edit().putString("resolution","1280x720").putString("preset","STABILITY").putBoolean("sync_resolution",true).putBoolean("fit_window",true).apply(); render(); }),4);
-        String[] rv={"","960x540","1280x720","1366x768","1024x768"}, pv={"","STABILITY","CONSERVATIVE","PERFORMANCE"}, gv={"","turnip","vortek"};
-        Spinner resolution=spinner(c,"Resolution",new String[]{"Auto fit (1280 × 720)","960 × 540","1280 × 720","1366 × 768","1024 × 768"},rv,"resolution");
+        add(c,button("HD play · 1080p",false,v->{prefs(activity).edit().putString("resolution","1920x1080").putString("preset","STABILITY").putBoolean("sync_resolution",true).putBoolean("fit_window",true).apply();render();}),4);
+        add(c,button("Safe recovery settings",false,v->{prefs(activity).edit().putString("resolution","960x540").putString("preset","STABILITY").remove("vulkan").putBoolean("sync_resolution",true).putBoolean("fit_window",true).apply();render();}),4);
+        c.addView(toggle("Show FPS / RAM / CPU HUD","dbc14_hud",false));
+        c.addView(toggle("Keep screen awake while playing","dbc14_awake",true));
+        String[] rv={"","960x540","1280x720","1366x768","1024x768","1920x1080"}, pv={"","STABILITY","CONSERVATIVE","PERFORMANCE"}, gv={"","turnip","vortek"};
+        Spinner resolution=spinner(c,"Resolution",new String[]{"Auto fit (1280 × 720)","960 × 540","1280 × 720","1366 × 768","1024 × 768","1920 × 1080"},rv,"resolution");
         c.addView(toggle("Sync game resolution / borderless","sync_resolution",true));
         c.addView(toggle("Center smaller game windows","fit_window",true));
         Spinner preset=spinner(c,"Box64 preset",new String[]{"Keep container setting","Stability","Conservative","Performance"},pv,"preset");
@@ -185,6 +197,11 @@ public class DBC14HomeFragment extends Fragment {
         LinearLayout c=card("CUSTOMIZE TOUCH BUTTONS");
         c.addView(toggle("Automatic virtual gamepad","touch",true));
         c.addView(label("Move buttons by dragging them. Select a button and open the settings tool to adjust size, shape, opacity, label or mapping. Add or remove controls using + and −. Edits are saved automatically.",13,MUTED,false));
+        c.addView(toggle("Touch vibration","dbc14_haptic",true));
+        Spinner mode=spinner(c,"Starting cricket labels",new String[]{"Classic","Batting","Bowling","Fielding"},new String[]{"0","1","2","3"},"dbc14_labels");
+        add(c,button("Save control mode",false,v->{prefs(activity).edit().putString("dbc14_labels",String.valueOf(mode.getSelectedItemPosition())).apply();AppUtils.showToast(activity,"Saved. Switch labels in the in-game menu too.");}),4);
+        controlSlider(c,"Analog sensitivity","dbc14_gain",65,180,110);
+        controlSlider(c,"Analog dead zone","dbc14_dead",2,30,8);
         int id=prefs(activity).getInt("controller_profile_id",0);
         c.addView(label(id>0?"Saved cricket layout selected":"Mobile dual-stick layout ready",14,PRIMARY,true));
         c.addView(label("Both sticks are absolute analog controls. Drag and hold the right stick for batting/bowling gestures; release to return to center. Use triggers and the left stick at the same time. Test in Practice Nets.",13,MUTED,false));
@@ -218,9 +235,78 @@ public class DBC14HomeFragment extends Fragment {
         LinearLayout b=card("PHYSICAL CONTROLLER");
         b.addView(label("For Bluetooth/USB gamepads, turn Automatic virtual gamepad OFF before Play, connect your controller, then test in-game. Touch mode reserves player 1 for the virtual controller.",13,MUTED,false));
     }
+    private void controlSlider(LinearLayout root,String title,String key,int min,int max,int def){
+        TextView caption=label("",14,PRIMARY,true); root.addView(caption);
+        android.widget.SeekBar bar=new android.widget.SeekBar(activity);
+        int value=Math.max(min,Math.min(max,Math.round(prefs(activity).getFloat(key,def/100f)*100)));
+        bar.setMax(max-min);bar.setProgress(value-min);caption.setText(title+" · "+value+"%");
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean user){caption.setText(title+" · "+(p+min)+"%");if(user)prefs(activity).edit().putFloat(key,(p+min)/100f).apply();}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}
+            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });root.addView(bar);
+    }
+    private void saves(){
+        LinearLayout c=card("CAREER & PROFILE BACKUP");
+        c.addView(label("Portable ZIP backups in Download/DBC14-SaveBackups. Close the game before backup or restore. Only top-level SAV files and config.ini are included.",13,MUTED,false));
+        c.addView(toggle("Daily automatic backup before Play","dbc14_auto_backup",true));
+        c.addView(label(prefs(activity).getString("dbc14_backup_result","No backup recorded"),13,PRIMARY,false));
+        add(c,button("Back up now",true,v->runSave(null)),8);
+        add(c,button("Restore backup ZIP",false,v->choose(SAVE_RESTORE)),8);
+    }
+    private void runSave(Uri uri){
+        if(importing || activity.requestAppPermissions())return;
+        MainActivity a=activity;
+        com.winlator.container.Container target=a.findDBC14Container(new com.winlator.container.ContainerManager(a));
+        if(target==null){AppUtils.showToast(a,"Create a game environment first.");return;}
+        if(com.winlator.services.ForegroundService.isSessionActive()){AppUtils.showToast(a,"Close the game completely first.");return;}
+        importing=true;
+        ProgressDialog dialog=new ProgressDialog(a);dialog.setMessage(uri==null?"Backing up saves…":"Restoring saves…");dialog.setCancelable(false);dialog.show();
+        new Thread(()->{
+            String result;boolean ok;
+            try{result=uri==null?DBC14SaveManager.backup(a,target,false):DBC14SaveManager.restore(a,target,uri);ok=true;}
+            catch(Exception e){result=String.valueOf(e.getMessage());ok=false;}
+            final String msg=result;final boolean success=ok;
+            prefs(a).edit().putString("dbc14_backup_result",msg).apply();
+            a.runOnUiThread(()->{importing=false;if(a.isFinishing()||a.isDestroyed())return;dialog.dismiss();if(isAdded()){activeTab=5;render();}new AlertDialog.Builder(a).setTitle(success?"Save operation complete":"Save operation failed").setMessage(msg).setPositiveButton("OK",null).show();});
+        },"DBC14-save").start();
+    }
+    private void appUpdate(){
+        LinearLayout c=card("APPLICATION UPDATE");
+        c.addView(label("Check official GitHub releases. APK downloads are verified against release SHA-256, package ID, version and installed signing certificate. Android confirms installation.",13,MUTED,false));
+        add(c,button("Check for update",true,v->checkUpdate()),8);
+        add(c,button("Open GitHub builds",false,v->openPatchSource("https://github.com/helal-c/dbc14apk/actions")),8);
+        c.addView(label("GitHub Actions test artifacts are not public signed releases. A matching signing key is required for an in-place update.",12,MUTED,false));
+    }
+    private void checkUpdate(){
+        if(importing)return;
+        importing=true;MainActivity a=activity;
+        new Thread(()->{
+            DBC14AppUpdate.Release release=null;String error=null;
+            try{release=DBC14AppUpdate.check();}catch(Exception e){error=String.valueOf(e.getMessage());}
+            final DBC14AppUpdate.Release found=release;final String msg=error;
+            a.runOnUiThread(()->{importing=false;if(a.isFinishing()||a.isDestroyed()||!isAdded())return;
+                if(found==null){new AlertDialog.Builder(a).setTitle("Update check").setMessage(msg).setPositiveButton("OK",null).show();return;}
+                new AlertDialog.Builder(a).setTitle("Release "+found.tag).setMessage("Download and verify the APK?").setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->downloadUpdate(found)).show();
+            });
+        },"DBC14-update-check").start();
+    }
+    private void downloadUpdate(DBC14AppUpdate.Release release){
+        if(importing || com.winlator.services.ForegroundService.isSessionActive()){AppUtils.showToast(activity,"Close the game completely first.");return;}
+        importing=true;MainActivity a=activity;ProgressDialog dialog=new ProgressDialog(a);dialog.setMessage("Downloading and verifying APK…");dialog.setCancelable(false);dialog.show();
+        new Thread(()->{
+            File apk=null;String error=null;
+            try{apk=DBC14AppUpdate.download(a,release);}catch(Exception e){error=String.valueOf(e.getMessage());}
+            final File file=apk;final String msg=error;
+            a.runOnUiThread(()->{importing=false;if(a.isFinishing()||a.isDestroyed())return;dialog.dismiss();
+                if(file==null){new AlertDialog.Builder(a).setTitle("Update unavailable").setMessage(msg).setPositiveButton("OK",null).show();return;}
+                try{DBC14AppUpdate.install(a,file);}catch(Exception e){AppUtils.showToast(a,"Allow APK installation from this app in Android settings.");}
+            });
+        },"DBC14-update-download").start();
+    }
     private String report(){
         File f=gameFolder(activity);
-        return "DBC14 v0.8\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+        return "DBC14 v1.2\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +"Device: "+Build.MANUFACTURER+" "+Build.MODEL+"\n"
             +"Runtime: "+(RootFS.find(activity).isValid()?"Installed":"Not installed")+"\n"
             +"Game folder: "+f.getAbsolutePath()+"\n"
@@ -285,6 +371,7 @@ public class DBC14HomeFragment extends Fragment {
     }
     private void runPatch(Uri uri,boolean raw,boolean restore){
         if(importing)return;
+        if(com.winlator.services.ForegroundService.isSessionActive()){AppUtils.showToast(activity,"Close the game completely first.");return;}
         MainActivity a=activity;
         com.winlator.container.ContainerManager manager=new com.winlator.container.ContainerManager(a);
         com.winlator.container.Container target=a.findDBC14Container(manager);
@@ -315,8 +402,9 @@ public class DBC14HomeFragment extends Fragment {
     }
     @Override public void onActivityResult(int request,int result,@Nullable Intent data){
         super.onActivityResult(request,result,data);
-        if((request!=FOLDER&&request!=ZIP&&request!=PATCH_ZIP&&request!=PATCH_SAVE)||result!=Activity.RESULT_OK||data==null||data.getData()==null||importing)return;
+        if((request!=FOLDER&&request!=ZIP&&request!=PATCH_ZIP&&request!=PATCH_SAVE&&request!=SAVE_RESTORE)||result!=Activity.RESULT_OK||data==null||data.getData()==null||importing)return;
         Uri uri=data.getData();
+        if(request==SAVE_RESTORE){new AlertDialog.Builder(activity).setTitle("Restore career/profile saves?").setMessage("Current saves will be backed up before matching files are replaced. Close the game first.").setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->runSave(uri)).show();return;}
         if(request==PATCH_ZIP||request==PATCH_SAVE){confirmPatch(request,uri);return;}
         new AlertDialog.Builder(activity).setTitle("Import game files")
             .setMessage("This makes a new copy in Download and may require several GB of free storage. Continue?")

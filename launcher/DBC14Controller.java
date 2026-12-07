@@ -72,7 +72,7 @@ final class DBC14Controller {
             if (old != null) return migrate(context, manager, old);
         }
         try {
-            ControlsProfile mobile = importLayout(context, manager, template(context), "Mobile v0.8");
+            ControlsProfile mobile = importLayout(context, manager, template(context), "Mobile v1.2");
             if (mobile != null) return mobile;
         } catch (Exception ignored) {}
         for (ControlsProfile p : manager.getProfiles()) {
@@ -87,7 +87,7 @@ final class DBC14Controller {
         ControlsProfile p;
         if (!fresh) p = active(context, manager);
         else {
-            try { p = importLayout(context, manager, template(context), "Mobile v0.8"); }
+            try { p = importLayout(context, manager, template(context), "Mobile v1.2"); }
             catch (Exception e) { return null; }
         }
         if (p != null) prefs(context).edit().putBoolean("touch", true).apply();

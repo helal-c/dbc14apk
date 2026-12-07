@@ -13,8 +13,8 @@ replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERF
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 40")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.8-dbc14"')
+replace("app/build.gradle", "versionCode 33", "versionCode 41")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "1.2-dbc14"')
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">Don Bradman Cricket 14</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
@@ -42,6 +42,7 @@ method = r'''
 
     void playDBC14() {
         if (dbc14Creating || requestAppPermissions()) return;
+        if (com.winlator.services.ForegroundService.isSessionActive()) { AppUtils.showToast(this, "Game is already running. Return using Android Recents."); return; }
         com.winlator.xenvironment.RootFS root = com.winlator.xenvironment.RootFS.find(this);
         if (!root.isValid() || root.getVersion() < RootFSInstaller.LATEST_VERSION) {
             AppUtils.showToast(this, "Finish initial system installation first, then tap Play.");
@@ -129,6 +130,8 @@ method = r'''
                 changed = true;
             }
         }
+        byte hud = (byte)(config.getBoolean("dbc14_hud", false) ? 2 : 0);
+        if (selected.getHUDMode() != hud) { selected.setHUDMode(hud); changed = true; }
         if (changed) selected.saveData();
         if (config.getBoolean("sync_resolution", true)) {
             try {
@@ -145,8 +148,25 @@ method = r'''
         launch.putExtra("dbc14_mode", true);
         launch.putExtra("dbc14_touch", config.getBoolean("touch", true));
         launch.putExtra("dbc14_fit_window", config.getBoolean("fit_window", true));
+        launch.putExtra("dbc14_awake", config.getBoolean("dbc14_awake", true));
         drawerLayout.closeDrawer(GravityCompat.START);
-        startActivity(launch);
+        if (!config.getBoolean("dbc14_auto_backup", true)) { startActivity(launch); return; }
+        dbc14Creating = true;
+        preloaderDialog.show(R.string.starting_up);
+        new Thread(() -> {
+            String result;
+            try { result = DBC14SaveManager.backup(this, selected, true); }
+            catch (Exception e) { result = "Backup failed: " + e.getMessage(); }
+            config.edit().putString("dbc14_backup_result", result).apply();
+            final String message = result;
+            runOnUiThread(() -> {
+                dbc14Creating = false;
+                preloaderDialog.close();
+                if (isFinishing() || isDestroyed()) return;
+                if (message.startsWith("Backup failed:")) new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Save backup failed").setMessage(message).setNegativeButton("Cancel", null).setPositiveButton("Play anyway", (dialog, which) -> startActivity(launch)).show();
+                else startActivity(launch);
+            });
+        }, "DBC14-prelaunch-backup").start();
     }
 
 '''
@@ -179,7 +199,15 @@ p = Path("app/src/main/java/com/winlator/XServerDisplayActivity.java")
 s = p.read_text(encoding="utf-8")
 old = '        if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));'
 new = '''
-        if (getIntent().getBooleanExtra("dbc14_mode", false)) inputControlsView.setDBC14Mode(true);
+        if (getIntent().getBooleanExtra("dbc14_mode", false)) {
+            inputControlsView.setDBC14Mode(true);
+            android.content.SharedPreferences cp = DBC14HomeFragment.prefs(this);
+            int labels = 0;
+            try { labels = Integer.parseInt(cp.getString("dbc14_labels", "0")); } catch (Exception ignored) {}
+            inputControlsView.setDBC14Labels(labels);
+            inputControlsView.setDBC14Tuning(cp.getFloat("dbc14_gain", 1.10f), cp.getFloat("dbc14_dead", 0.08f), cp.getBoolean("dbc14_haptic", true));
+            if (getIntent().getBooleanExtra("dbc14_awake", true)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         if (getIntent().getBooleanExtra("dbc14_mode", false) && getIntent().getBooleanExtra("dbc14_touch", true)) {
             ControlsProfile profile = DBC14Controller.active(this, inputControlsManager);
             inputControlsView.setOverlayOpacity(DBC14Controller.opacity(this));
@@ -200,7 +228,7 @@ replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
 
 # Cricket branding. Upstream credits and About remain available.
 root = Path(__file__).resolve().parent / "launcher"
-for name in ("DBC14PatchManager.java", "DBC14Controller.java"):
+for name in ("DBC14PatchManager.java", "DBC14Controller.java", "DBC14SaveManager.java", "DBC14AppUpdate.java"):
     Path("app/src/main/java/com/winlator", name).write_text((root / name).read_text(encoding="utf-8"), encoding="utf-8")
 Path("app/src/main/res/drawable/dbc14_icon.xml").write_text((root / "dbc14_icon.xml").read_text(encoding="utf-8"), encoding="utf-8")
 replace("app/src/main/AndroidManifest.xml", 'android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/dbc14_icon"')
@@ -231,6 +259,13 @@ s = p.read_text(encoding="utf-8")
 old = 'navigationView.setNavigationItemSelectedListener(this);'
 new = old + '''
         if (getIntent().getBooleanExtra("dbc14_mode", false)) {
+            menu.add(0, 910017, 2, "Cricket control labels").setOnMenuItemClickListener(item -> {
+                if (inputControlsView != null) new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Control labels only").setItems(com.winlator.inputcontrols.DBC14MobileControls.MODES, (dialog, which) -> {
+                    DBC14HomeFragment.prefs(this).edit().putString("dbc14_labels", String.valueOf(which)).apply();
+                    inputControlsView.setDBC14Labels(which);
+                }).show();
+                drawerLayout.closeDrawers(); return true;
+            });
             menu.add(0, 910016, 1, "Controller input monitor").setOnMenuItemClickListener(item -> {
                 if (inputControlsView != null && inputControlsView.getProfile() != null) {
                     inputControlsView.setDBC14Monitor(!inputControlsView.isDBC14Monitor());
@@ -334,3 +369,18 @@ replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
 replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
     "    public void onPause() {\n        ForegroundService.onPauseSession(this);",
     "    public void onPause() {\n        if (inputControlsView != null) inputControlsView.resetDBC14Gamepad();\n        ForegroundService.onPauseSession(this);")
+
+# Combined mobile update.
+Path("app/src/main/java/com/winlator/inputcontrols/DBC14MobileControls.java").write_text((root / "DBC14MobileControls.java").read_text(encoding="utf-8"), encoding="utf-8")
+
+replace("app/src/main/java/com/winlator/widget/InputControlsView.java", "    private boolean dbc14Mode, dbc14Monitor;", "    private boolean dbc14Mode, dbc14Monitor, dbc14Haptic;\n    private int dbc14Labels;\n    private float dbc14Gain=1.10f, dbc14Dead=0.08f;\n    public void setDBC14Labels(int mode){dbc14Labels=com.winlator.inputcontrols.DBC14MobileControls.clampMode(mode);invalidate();}\n    public void setDBC14Tuning(float gain,float dead,boolean haptic){dbc14Gain=gain;dbc14Dead=dead;dbc14Haptic=haptic;}\n    public String dbc14Label(Binding binding){return dbc14Mode&&!editMode?com.winlator.inputcontrols.DBC14MobileControls.label(dbc14Labels,binding):null;}\n    public void dbc14TouchFeedback(){if(dbc14Mode&&dbc14Haptic)performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);}")
+
+replace("app/src/main/java/com/winlator/widget/InputControlsView.java", "float strength = Math.max(0f, Math.min(1f, (magnitude - 0.08f) / 0.82f));", "float strength = com.winlator.inputcontrols.DBC14MobileControls.axisStrength(magnitude, dbc14Dead, dbc14Gain);")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java", "    private String getDisplayText() {", "    private String getDisplayText() {\n        if (type == Type.BUTTON) { String modeLabel = inputControlsView.dbc14Label(getBindingAt(0)); if (modeLabel != null) return modeLabel; }")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java", "            currentPointerId = pointerId;\n            if (type == Type.BUTTON) {", "            currentPointerId = pointerId;\n            if (type == Type.BUTTON) {\n                if (getBindingAt(0).isGamepad()) inputControlsView.dbc14TouchFeedback();")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java", "                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);", "                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);\n                String cricketLabel = inputControlsView.dbc14Label(getBindingAt(0));\n                if (cricketLabel != null) { paint.setStyle(Paint.Style.FILL); paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(snappingSize * 1.45f); canvas.drawText(cricketLabel, cx, cy + boundingBox.height()*0.43f, paint); paint.setStyle(Paint.Style.STROKE); }")
+
+replace("app/src/main/AndroidManifest.xml", "    <uses-permission android:name=\"android.permission.INTERNET\"/>", "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"/>")

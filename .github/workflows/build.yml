@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/build.yml'
       - 'patch_dbc14.py'
+      - 'launcher/**'
 permissions:
   contents: read
 jobs:
@@ -47,6 +48,7 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose dist/DBC14-Compatibility-Test.apk
           cp upstream/LICENSE dist/Winlator-LICENSE.txt
           cp patch_dbc14.py dist/
+          cp -r launcher dist/
           cp README.md dist/
           (cd dist && sha256sum DBC14-Compatibility-Test.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4

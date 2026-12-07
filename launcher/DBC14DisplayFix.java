@@ -27,6 +27,7 @@ final class DBC14DisplayFix {
             case "1024x768":
             case "1280x720":
             case "1366x768":
+            case "1920x1080":
                 return value;
             default:
                 return "1280x720";
