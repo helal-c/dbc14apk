@@ -36,13 +36,13 @@ In Termux, grant shared storage access using its documented mechanism, and start
 
     termux-x11 :1 -nolisten tcp
 
-Use the Android Termux:X11 window. From another Termux session in this directory:
+Use a separate copy of your game folder for experiments to protect the original installation. Use the Android Termux:X11 window. From another Termux session in this directory:
 
     python direct.py inspect --game "$HOME/storage/downloads/DBC14"
     python direct.py setup --game "$HOME/storage/downloads/DBC14" --emulator box64
     python direct.py run --game "$HOME/storage/downloads/DBC14" --emulator box64
 
-Use --emulator fex for x64 executables or a separate x86 FEX comparison. If the selected emulator cannot run the game, stop and inspect the log rather than bypassing error checks. For DXVK, use --renderer dxvk --dll /path/to/official/d3d9.dll --sha256 EXPECTED_HASH on setup, then --renderer dxvk on run. Optionally supply --icd /path/to/verified/driver.json to both. The DXVK experiment uses a dedicated prefix. Do not copy the current app's system or prefix.
+Omit --emulator to auto-select Box64 for x86 and FEX for x64. Use --emulator fex for a separate x86 FEX comparison. If the selected emulator cannot run the game, stop and inspect the log rather than bypassing error checks. For DXVK, use --renderer dxvk --dll /path/to/official/d3d9.dll --sha256 EXPECTED_HASH on setup, then --renderer dxvk on run. Optionally supply --icd /path/to/verified/driver.json to both. The DXVK experiment uses a dedicated prefix. Do not copy the current app's system or prefix.
 
 The probe command launches the matching CI-built xinput-probe-x86.exe or xinput-probe-x64.exe in the same runtime. A physical controller may not be forwarded by the display stack. The probe distinguishes this issue from game-specific behavior. **A native Android touch-to-XInput bridge is not implemented in Phase 1.** No claim that gameplay controls work yet.
 

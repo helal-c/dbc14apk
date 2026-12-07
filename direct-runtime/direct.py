@@ -105,7 +105,7 @@ def environment(args, arch, prefix):
         env["VK_DRIVER_FILES"] = str(icd)
         env["VK_ICD_FILENAMES"] = str(icd)
     if args.renderer == "dxvk":
-        env["WINEDLLOVERRIDES"] = "d3d9=n,b"
+        env["WINEDLLOVERRIDES"] = "d3d9=n"
         env["DXVK_HUD"] = "fps,frametimes,devinfo"
         env["DXVK_LOG_LEVEL"] = "info"
         env["DXVK_LOG_PATH"] = str(prefix / "logs")
@@ -129,8 +129,9 @@ def check_host(args, arch, env):
         if probe.returncode:
             raise RuntimeError_("Vulkan probe failed. Try WineD3D or verify the device driver.")
         print(probe.stdout[:16000])
-        if not re.search(r"deviceName\s*=\s*(?!llvmpipe|lavapipe|SwiftShader)", probe.stdout, re.I):
-            print("WARNING: GPU capability is not confirmed; inspect the probe output.")
+        names = re.findall(r"deviceName\s*=\s*([^\r\n]+)", probe.stdout, re.I)
+        if not names or all(re.search(r"llvmpipe|lavapipe|SwiftShader|software", n, re.I) for n in names):
+            raise RuntimeError_("No hardware Vulkan device confirmed; do not benchmark software rendering as DXVK.")
     return wine
 
 def atomic_json(path, value):
@@ -221,10 +222,11 @@ def command(args, root, exe, arch):
             target = Path(args.probe_exe).expanduser().resolve(strict=True)
             if pe_arch(target) != arch:
                 raise RuntimeError_("Controller probe must match the game's executable architecture.")
-        cmd = [wine, "explorer", "/desktop=DBC14," + resolution, windows_path(target)]
+        cmd = ([wine, str(target)] if args.action == "probe" else
+               [wine, "explorer", "/desktop=DBC14," + resolution, windows_path(target)])
         log = prefix / "logs" / (time.strftime("%Y%m%d-%H%M%S") + "-" + str(os.getpid()) + ".log")
         started = time.monotonic()
-        print("Runtime:", prefix, "\nLog:", log, "\nNo old APK data is modified.")
+        print("Runtime:", prefix, "\nLog:", log, "\nUse a separate game-folder copy; the old APK prefix is not used.")
         with log.open("wb") as out:
             # No shell, no DRM changes, no process-wide kill.
             result = subprocess.run(cmd, cwd=root, env=env, stdout=out, stderr=subprocess.STDOUT)
@@ -237,7 +239,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("inspect", "setup", "run", "probe"))
     parser.add_argument("--game", required=True, help="Directory of your legitimately installed PC game")
-    parser.add_argument("--emulator", choices=("box64", "fex"), default="box64")
+    parser.add_argument("--emulator", choices=("auto", "box64", "fex"), default="auto")
     parser.add_argument("--renderer", choices=("wined3d", "dxvk"), default="wined3d")
     parser.add_argument("--profile", choices=RESOLUTIONS, default="balanced")
     parser.add_argument("--display", default=":1")
@@ -253,6 +255,8 @@ def main(argv=None):
             print(json.dumps({"architecture": arch, "exe_sha256": sha256(exe),
                               "game_dir": str(root), "data_present": True}, indent=2))
             return 0
+        if args.emulator == "auto":
+            args.emulator = "box64" if arch == "x86" else "fex"
         if args.action == "probe" and not args.probe_exe:
             raise RuntimeError_("--probe-exe is required")
         return command(args, root, exe, arch)

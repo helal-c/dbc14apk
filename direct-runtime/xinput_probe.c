@@ -30,7 +30,8 @@ int main(int argc, char **argv) {
             SHORT a[] = {s.Gamepad.sThumbLX,s.Gamepad.sThumbLY,s.Gamepad.sThumbRX,s.Gamepad.sThumbRY};
             for (int i=0;i<4;i++) { if(a[i]<lo[i])lo[i]=a[i]; if(a[i]>hi[i])hi[i]=a[i]; }
             BYTE l=s.Gamepad.bLeftTrigger, r=s.Gamepad.bRightTrigger;
-            if(l>max_l)max_l=l; if(r>max_r)max_r=r;
+            if(l>max_l)max_l=l;
+            if(r>max_r)max_r=r;
             buttons |= s.Gamepad.wButtons;
             if((l>64||r>64) && (abs(a[2])>12000||abs(a[3])>12000)) combo=1;
             if(s.dwPacketNumber != last) {
