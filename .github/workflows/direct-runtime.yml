@@ -20,7 +20,7 @@ jobs:
       - name: Validate independent runtime code
         working-directory: direct-runtime
         run: |
-          python -m py_compile direct.py benchmark.py test_direct.py patch_x11.py patch_host.py host_session.py display_config.py
+          python -m py_compile direct.py benchmark.py test_direct.py patch_x11.py patch_host.py host_session.py display_config.py patch_embedded.py package_keyboard.py
           python -m unittest -v test_direct
       - uses: actions/setup-java@v4
         with:
@@ -42,7 +42,7 @@ jobs:
           git init x11-upstream
           git -C x11-upstream fetch --depth 1 https://github.com/termux/termux-x11.git cc507ac9659b74b48a8cb97363128f1fdb827bd1
           git -C x11-upstream checkout FETCH_HEAD
-          python direct-runtime/patch_x11.py x11-upstream
+          python direct-runtime/patch_host.py x11-upstream
       - name: Build Windows input probes and DLLs (not APK)
         run: |
           sudo apt-get update

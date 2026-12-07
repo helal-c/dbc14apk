@@ -17,7 +17,8 @@ public final class DirectEmbeddedService extends Service {
     static final String KEY_BINDER="server",KEY_TEXT="text";
     private final Handler main=new Handler(Looper.getMainLooper());
     private Messenger client;
-    private boolean started,closing;
+    private boolean started;
+    private volatile boolean closing;
     private IBinder server;
     private File session;
     private final Messenger channel=new Messenger(new Handler(Looper.getMainLooper(),m->{
@@ -75,7 +76,8 @@ public final class DirectEmbeddedService extends Service {
         try{
             File base=new File(getCacheDir(),"direct-x11");
             if(!base.mkdirs()&&!base.isDirectory())throw new IOException("Cannot prepare private runtime");
-            session=java.nio.file.Files.createTempDirectory(base.toPath(),"s-").toFile();
+            session=File.createTempFile("s-",".tmp",base);
+            if(!session.delete()||!session.mkdir())throw new IOException("Cannot create private session directory");
             Os.chmod(session.getAbsolutePath(),0700);
             File tmp=new File(session,"tmp");if(!tmp.mkdir())throw new IOException("Cannot create private TMPDIR");
             File xkb=new File(session,"xkb");unpackKeyboard(xkb);
