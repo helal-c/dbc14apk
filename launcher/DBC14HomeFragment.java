@@ -40,10 +40,10 @@ import java.util.zip.ZipInputStream;
 
 /** Game-specific launcher. Imports owned data without replacing the user's original folder. */
 public class DBC14HomeFragment extends Fragment {
-    private static final int FOLDER = 8101, ZIP = 8102;
-    private static final int BG = Color.rgb(16,25,37), PANEL = Color.rgb(25,38,53),
-        BORDER = Color.rgb(58,82,102), PRIMARY = Color.rgb(223,240,250),
-        MUTED = Color.rgb(155,183,202), ACCENT = Color.rgb(43,83,114);
+    private static final int FOLDER = 8101, ZIP = 8102, PATCH_ZIP = 8103, PATCH_SAVE = 8104;
+    private static final int BG = Color.rgb(12,20,17), PANEL = Color.rgb(23,37,29),
+        BORDER = Color.rgb(65,91,66), PRIMARY = Color.rgb(239,242,226),
+        MUTED = Color.rgb(163,190,158), ACCENT = Color.rgb(37,91,57);
     private static final long MAX_BYTES = 8L * 1024 * 1024 * 1024;
     private MainActivity activity;
     private LinearLayout tabs, body;
@@ -81,7 +81,7 @@ public class DBC14HomeFragment extends Fragment {
     }
     private Button button(String title, boolean primary, View.OnClickListener listener) {
         Button b=new Button(activity); b.setText(title); b.setAllCaps(false); b.setTextSize(primary?17:14);
-        b.setTextColor(PRIMARY); b.setMinHeight(dp(48)); b.setBackground(bg(primary?ACCENT:PANEL, primary?Color.rgb(111,162,198):BORDER,12));
+        b.setTextColor(PRIMARY); b.setMinHeight(dp(48)); b.setBackground(bg(primary?ACCENT:PANEL, primary?Color.rgb(183,204,124):BORDER,12));
         b.setOnClickListener(listener); return b;
     }
     private void add(LinearLayout root, View child, int margin) {
@@ -95,8 +95,19 @@ public class DBC14HomeFragment extends Fragment {
     @Override public View onCreateView(@NonNull LayoutInflater inflater,@Nullable ViewGroup parent,@Nullable Bundle state) {
         activity=(MainActivity)requireActivity();
         LinearLayout root=vertical(); root.setBackgroundColor(BG); root.setPadding(dp(14),dp(12),dp(14),dp(8));
-        root.addView(label("Don Bradman Cricket 14",22,PRIMARY,true));
-        root.addView(label("Version 0.5.1  •  Display Fit Test",12,MUTED,false));
+        LinearLayout header=new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView icon=new android.widget.ImageView(activity);
+        icon.setImageResource(R.drawable.dbc14_icon);
+        LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(72),dp(72));ip.rightMargin=dp(12);
+        header.addView(icon,ip);
+        LinearLayout text=vertical();
+        TextView heading=label("DON BRADMAN",23,PRIMARY,true);
+        heading.setTypeface(Typeface.SERIF,Typeface.BOLD);text.addView(heading);
+        TextView cricket=label("C R I C K E T   1 4",16,Color.rgb(200,220,136),true);text.addView(cricket);
+        text.addView(label("ANDROID COMMUNITY EDITION · v0.6",10,MUTED,false));
+        header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+        root.addView(header);
         add(root,button("▶  Play",true,v->activity.playDBC14()),8);
         HorizontalScrollView strip=new HorizontalScrollView(activity); strip.setHorizontalScrollBarEnabled(false);
         tabs=new LinearLayout(activity); tabs.setOrientation(LinearLayout.HORIZONTAL); strip.addView(tabs);
@@ -111,7 +122,7 @@ public class DBC14HomeFragment extends Fragment {
     private void render() {
         if (tabs==null || body==null) return;
         tabs.removeAllViews();
-        String[] names={"Game","Display & graphics","Controls","Diagnostics"};
+        String[] names={"Game","Display & graphics","Controls","Game update","Diagnostics"};
         for(int i=0;i<names.length;i++){
             final int n=i;
             Button b=button(names[i],i==activeTab,v->{activeTab=n;render();}); b.setTextSize(12); b.setPadding(dp(12),0,dp(12),0);
@@ -119,7 +130,7 @@ public class DBC14HomeFragment extends Fragment {
         }
         body.removeAllViews();
         body.addView(label(names[activeTab],23,PRIMARY,true));
-        if(activeTab==0) game(); else if(activeTab==1) graphics(); else if(activeTab==2) controls(); else diagnostics();
+        if(activeTab==0) game(); else if(activeTab==1) graphics(); else if(activeTab==2) controls(); else if(activeTab==3) updates(); else diagnostics();
     }
     private void game(){
         File f=gameFolder(activity);
@@ -140,7 +151,7 @@ public class DBC14HomeFragment extends Fragment {
         storage.addView(label("No game files are automatically deleted.",12,MUTED,false));
         LinearLayout options=card("OPTIONS");
         options.addView(toggle("Enable touch gamepad","touch",true));
-        options.addView(label("Unofficial compatibility launcher • Powered by Winlator",12,MUTED,false));
+        options.addView(label("Unofficial Android community edition. See About for engine credits and licensing.",12,MUTED,false));
     }
     private Switch toggle(String name,String key,boolean def){
         Switch s=new Switch(activity);s.setText(name);s.setTextColor(PRIMARY);s.setPadding(0,dp(5),0,dp(5));s.setChecked(prefs(activity).getBoolean(key,def));
@@ -178,7 +189,7 @@ public class DBC14HomeFragment extends Fragment {
     }
     private String report(){
         File f=gameFolder(activity);
-        return "DBC14 v0.5.1\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+        return "DBC14 v0.6\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +"Device: "+Build.MANUFACTURER+" "+Build.MODEL+"\n"
             +"Runtime: "+(RootFS.find(activity).isValid()?"Installed":"Not installed")+"\n"
             +"Game folder: "+f.getAbsolutePath()+"\n"
@@ -199,17 +210,62 @@ public class DBC14HomeFragment extends Fragment {
         }),8);
         c.addView(label("File and runtime checks do not prove that gameplay or controller input works.",12,MUTED,false));
     }
+
+    private void updates(){
+        LinearLayout c=card("ACADEMY & COMMUNITY PATCHES");
+        c.addView(label("Roster / Player faces / Kits / Tournaments",17,PRIMARY,true));
+        c.addView(label("No verified 2026/27 roster is bundled. Install a compatible PC DBC14 profile or texture ZIP you have permission to use. A profile can contain team, appearance and competition data. The launcher does not certify a patch's season or content.",13,MUTED,false));
+        c.addView(label("Last action: "+prefs(activity).getString("patch_result","No patch installed through this launcher"),13,PRIMARY,false));
+        add(c,button("Import roster & graphics ZIP...",true,v->choose(PATCH_ZIP)),8);
+        add(c,button("Import PMD000.SAV...",false,v->choose(PATCH_SAVE)),8);
+        LinearLayout b=card("BACKUP & RESTORE");
+        b.addView(label("Existing files are backed up before installation. Restore rolls back the most recent patch for the selected game environment. Profile replacement may reset teams, progress and player changes; use only while the game is closed.",13,MUTED,false));
+        add(b,button("Restore latest patch backup",false,v->new AlertDialog.Builder(activity).setTitle("Restore patch backup")
+            .setMessage("This replaces files changed by the latest patch, including profile progress made since then. Continue?")
+            .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->runPatch(null,false,true)).show()),8);
+        LinearLayout info=card("PATCH FORMAT");
+        info.addView(label("Supported: PMD000.SAV, textures/*.dds, .png, .tga, .bmp. ZIP may include the Documents/My Games/Don Bradman Cricket 14 folder structure. Executables and DLL files are ignored. Some mods require a newer official PC game update.",13,MUTED,false));
+    }
+    private void confirmPatch(int request,Uri uri){
+        new AlertDialog.Builder(activity).setTitle("Install DBC14 community patch")
+            .setMessage("This may replace your profile, teams and graphics. Backups are created automatically. The content must be compatible with your DBC14 PC version. Close the game before continuing.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Install",(d,w)->runPatch(uri,request==PATCH_SAVE,false)).show();
+    }
+    private void runPatch(Uri uri,boolean raw,boolean restore){
+        if(importing)return;
+        MainActivity a=activity;
+        com.winlator.container.ContainerManager manager=new com.winlator.container.ContainerManager(a);
+        com.winlator.container.Container target=a.findDBC14Container(manager);
+        if(target==null){AppUtils.showToast(a,"Play the game once to create its game environment first.");return;}
+        importing=true;
+        ProgressDialog dialog=new ProgressDialog(a);dialog.setMessage(restore?"Restoring backup…":"Installing patch…");dialog.setIndeterminate(true);dialog.setCancelable(false);dialog.show();
+        new Thread(()->{
+            String msg;boolean success;
+            try{msg=restore?DBC14PatchManager.restoreLatest(a,target):DBC14PatchManager.apply(a,target,uri,raw);success=true;}
+            catch(Exception e){msg=e.getMessage()==null?"Patch operation failed":e.getMessage();success=false;}
+            final String result=msg;final boolean ok=success;
+            prefs(a).edit().putString("patch_result",result).apply();
+            a.runOnUiThread(()->{
+                importing=false;
+                if(a.isFinishing()||a.isDestroyed())return;
+                dialog.dismiss();
+                if(isAdded()){activeTab=3;render();}
+                new AlertDialog.Builder(a).setTitle(ok?"Patch operation complete":"Patch operation failed").setMessage(result).setPositiveButton("OK",null).show();
+            });
+        },"DBC14-patch").start();
+    }
     private void choose(int kind){
         if(importing || activity.requestAppPermissions())return;
         Intent i=new Intent(kind==FOLDER?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if(kind==ZIP){i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");}
+        if(kind!=FOLDER){i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");}
         try{startActivityForResult(i,kind);}catch(Exception e){AppUtils.showToast(activity,"File picker unavailable.");}
     }
     @Override public void onActivityResult(int request,int result,@Nullable Intent data){
         super.onActivityResult(request,result,data);
-        if((request!=FOLDER&&request!=ZIP)||result!=Activity.RESULT_OK||data==null||data.getData()==null||importing)return;
+        if((request!=FOLDER&&request!=ZIP&&request!=PATCH_ZIP&&request!=PATCH_SAVE)||result!=Activity.RESULT_OK||data==null||data.getData()==null||importing)return;
         Uri uri=data.getData();
+        if(request==PATCH_ZIP||request==PATCH_SAVE){confirmPatch(request,uri);return;}
         new AlertDialog.Builder(activity).setTitle("Import game files")
             .setMessage("This makes a new copy in Download and may require several GB of free storage. Continue?")
             .setNegativeButton("Cancel",null).setPositiveButton("Import",(d,w)->startImport(request,uri)).show();
