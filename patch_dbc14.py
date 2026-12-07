@@ -13,8 +13,8 @@ replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERF
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 34")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.4-dbc14"')
+replace("app/build.gradle", "versionCode 33", "versionCode 35")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.5-dbc14"')
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">DBC14 Cricket</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
@@ -47,12 +47,12 @@ method = r'''
             AppUtils.showToast(this, "Finish initial system installation first, then tap Play.");
             return;
         }
-        java.io.File folder = new java.io.File(AppUtils.DIRECTORY_DOWNLOADS, "DBC14");
+        java.io.File folder = DBC14HomeFragment.gameFolder(this);
         java.io.File exe = new java.io.File(folder, "cricket14.exe");
-        if (!exe.isFile() || !new java.io.File(folder, "data-0.blobset.pc").isFile()) {
+        if (!DBC14HomeFragment.ready(folder)) {
             new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Game files missing")
-                .setMessage("Copy your complete legally installed game folder to Download/DBC14. It must contain cricket14.exe and data-0.blobset.pc.")
+                .setMessage("Use Folder or ZIP archive on the Game tab, or copy your game to Download/DBC14. Required: cricket14.exe and data-0.blobset.pc.")
                 .setPositiveButton("OK", null).show();
             return;
         }
@@ -103,10 +103,33 @@ method = r'''
     }
 
     private void launchDBC14(com.winlator.container.Container selected, java.io.File exe) {
+        android.content.SharedPreferences config = DBC14HomeFragment.prefs(this);
+        String resolution = config.getString("resolution", "");
+        String preset = config.getString("preset", "");
+        String vulkan = config.getString("vulkan", "");
+        boolean changed = false;
+        if (!resolution.isEmpty() && !resolution.equals(selected.getScreenSize())) {
+            selected.setScreenSize(resolution);
+            changed = true;
+        }
+        if (!preset.isEmpty() && !preset.equals(selected.getBox64Preset())) {
+            selected.setBox64Preset(preset);
+            changed = true;
+        }
+        if (!vulkan.isEmpty()) {
+            String[] drivers = com.winlator.container.GraphicsDrivers.parseIdentifiers(selected.getGraphicsDriver());
+            if (!vulkan.equals(drivers[0])) {
+                selected.setGraphicsDriver(vulkan + "," + drivers[1]);
+                selected.setGraphicsDriverConfig("");
+                changed = true;
+            }
+        }
+        if (changed) selected.saveData();
         Intent launch = new Intent(this, XServerDisplayActivity.class);
         launch.putExtra("container_id", selected.id);
         launch.putExtra("exec_path", exe.getAbsolutePath());
         launch.putExtra("dbc14_mode", true);
+        launch.putExtra("dbc14_touch", config.getBoolean("touch", true));
         drawerLayout.closeDrawer(GravityCompat.START);
         startActivity(launch);
     }
@@ -124,90 +147,19 @@ s=s.replace(old, '''if (currentFragment instanceof DBC14HomeFragment) {
             return;
         }
         '''+old)
+s = s.replace("private boolean requestAppPermissions()", "boolean requestAppPermissions()")
 p.write_text(s, encoding="utf-8")
 
-Path("app/src/main/java/com/winlator/DBC14HomeFragment.java").write_text(r'''
-package com.winlator;
-
-import android.graphics.Color;
-import android.os.Bundle;
-import android.view.Gravity;
-import android.view.LayoutInflater;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.fragment.app.Fragment;
-
-public class DBC14HomeFragment extends Fragment {
-    @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup parent, @Nullable Bundle state) {
-        MainActivity activity = (MainActivity) requireActivity();
-        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
-        ScrollView scroll = new ScrollView(activity);
-        scroll.setFillViewport(true);
-        LinearLayout layout = new LinearLayout(activity);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setGravity(Gravity.CENTER);
-        layout.setPadding(pad, pad, pad, pad);
-        layout.setBackgroundColor(Color.rgb(15, 26, 26));
-        scroll.addView(layout);
-
-        TextView title = new TextView(activity);
-        title.setText("DBC14 CRICKET");
-        title.setTextSize(32);
-        title.setTextColor(Color.WHITE);
-        title.setGravity(Gravity.CENTER);
-        layout.addView(title);
-        TextView subtitle = new TextView(activity);
-        subtitle.setText("ANDROID COMPATIBILITY EDITION  •  v0.4 TEST");
-        subtitle.setTextSize(13);
-        subtitle.setTextColor(Color.rgb(163, 207, 176));
-        subtitle.setGravity(Gravity.CENTER);
-        subtitle.setPadding(0, pad/2, 0, pad);
-        layout.addView(subtitle);
-
-        Button play = new Button(activity);
-        play.setText("PLAY CRICKET");
-        play.setTextColor(Color.WHITE);
-        play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(28, 118, 75)));
-        play.setOnClickListener(v -> activity.playDBC14());
-        layout.addView(play, new LinearLayout.LayoutParams(-1, -2));
-
-        Button settings = new Button(activity);
-        settings.setText("ADVANCED SETTINGS");
-        settings.setOnClickListener(v -> activity.showFragment(new ContainersFragment()));
-        layout.addView(settings, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView hint = new TextView(activity);
-        hint.setText("Game files: Download/DBC14\nUses your existing compatible container or creates one automatically.\nTouch controls are enabled for Play Cricket.");
-        hint.setTextColor(Color.LTGRAY);
-        hint.setGravity(Gravity.CENTER);
-        hint.setTextSize(14);
-        hint.setPadding(0, pad, 0, 0);
-        layout.addView(hint);
-
-        TextView credit = new TextView(activity);
-        credit.setText("Unofficial compatibility test • Powered by Winlator");
-        credit.setTextSize(12);
-        credit.setTextColor(Color.LTGRAY);
-        credit.setGravity(Gravity.CENTER);
-        credit.setPadding(0, pad, 0, 0);
-        layout.addView(credit);
-        return scroll;
-    }
-}
-''', encoding="utf-8")
+Path("app/src/main/java/com/winlator/DBC14HomeFragment.java").write_text(
+    (Path(__file__).resolve().parent / "launcher" / "DBC14HomeFragment.java").read_text(encoding="utf-8"),
+    encoding="utf-8"
+)
 
 p = Path("app/src/main/java/com/winlator/XServerDisplayActivity.java")
 s = p.read_text(encoding="utf-8")
 old = '        if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));'
 new = '''
-        if (getIntent().getBooleanExtra("dbc14_mode", false)) {
+        if (getIntent().getBooleanExtra("dbc14_mode", false) && getIntent().getBooleanExtra("dbc14_touch", true)) {
             for (ControlsProfile profile : inputControlsManager.getProfiles()) {
                 if ("Virtual Gamepad".equals(profile.getName())) {
                     showInputControls(profile);
