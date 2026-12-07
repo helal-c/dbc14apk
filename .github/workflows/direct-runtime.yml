@@ -1,0 +1,36 @@
+name: Direct runtime source validation
+on:
+  push:
+    branches: [direct-runtime]
+    paths:
+      - 'direct-runtime/**'
+      - '.github/workflows/direct-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate independent runtime code
+        working-directory: direct-runtime
+        run: |
+          python -m py_compile direct.py benchmark.py test_direct.py
+          python -m unittest -v test_direct
+      - name: Build Windows input probes (not APK)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-i686 gcc-mingw-w64-x86-64
+          mkdir -p direct-probes
+          i686-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra direct-runtime/xinput_probe.c -o direct-probes/xinput-probe-x86.exe
+          x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra direct-runtime/xinput_probe.c -o direct-probes/xinput-probe-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Direct-runtime-input-probes
+          path: direct-probes/
+          if-no-files-found: error
