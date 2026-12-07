@@ -22,8 +22,36 @@ p=Path(sys.argv[1])
 s=p.read_text()
 anchor="add_project_arguments(cpp.get_supported_arguments(compiler_args), language: 'cpp')"
 assert s.count(anchor)==1
-p.write_text(s.replace(anchor,anchor+"\nadd_project_arguments('-include', 'cstdint', language: 'cpp')"))
+s=s.replace(anchor,anchor+"\nadd_project_arguments('-include', 'cstdint', language: 'cpp')")
+version="command: ['git', 'describe', '--dirty=+']"
+assert s.count(version)==1
+p.write_text(s.replace(version,"command: ['git', 'describe', '--tags', '--dirty=+']"))
 PY
+# Recent MinGW headers provide the real D3DDEVINFO_RESOURCEMANAGER type.
+# Remove the historical DXVK dummy only after both toolchains confirm it.
+count=0
+for cc in i686-w64-mingw32 x86_64-w64-mingw32; do
+  if printf '#include <d3d9.h>\nD3DDEVINFO_RESOURCEMANAGER direct_probe;\n' |
+      "$cc-g++-posix" -x c++ -std=c++17 -fsyntax-only - >/dev/null 2>&1; then
+    count=$((count+1))
+  fi
+done
+if [ "$count" = 2 ]; then
+  python3 - "$tmp/dxvk/src/d3d9/d3d9_include.h" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]);s=p.read_text()
+old="""typedef struct _D3DDEVINFO_RESOURCEMANAGER
+{
+  char dummy;
+} D3DDEVINFO_RESOURCEMANAGER, * LPD3DDEVINFO_RESOURCEMANAGER;"""
+assert s.count(old)==1
+p.write_text(s.replace(old,"// D3DDEVINFO_RESOURCEMANAGER is supplied by the detected MinGW SDK."))
+PY
+elif [ "$count" != 0 ]; then
+  echo 'Mixed MinGW D3D9 SDK declarations; do not silently compile incompatible architectures.'
+  exit 1
+fi
 git -C "$tmp/dxvk" diff > "$out/DXVK-compatibility.patch"
 # Use the POSIX MinGW thread implementation required by DXVK.
 for pair in "32:x86:i686-w64-mingw32" "64:x64:x86_64-w64-mingw32"; do
