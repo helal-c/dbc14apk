@@ -50,11 +50,15 @@ def configure(root,app_id):
     recipe=root/"x11-packages/hangover-wine"
     # This build uses the generic loader at both build time and runtime.
     replace(recipe / "build.sh", "sdl2, vulkan-loader, xorg-xrandr",
-            "sdl2, mesa-vulkan-icd-freedreno, vulkan-loader-generic, xorg-xrandr")
+            "sdl2, mesa-vulkan-icd-freedreno, termux-licenses, vulkan-loader-generic, xorg-xrandr")
     replace(recipe / "build.sh",
             'TERMUX_PKG_BUILD_DEPENDS="libandroid-spawn-static, vulkan-loader-generic"\n'
             'TERMUX_PKG_ANTI_BUILD_DEPENDS="vulkan-loader"\n',
             'TERMUX_PKG_BUILD_DEPENDS="libandroid-spawn-static"\n')
+    # Wine defaults to -g -O2 for guest PE builds. Keep the optimization
+    # without shipping DWARF data for thousands of Windows DLLs in the APK.
+    replace(recipe / "build.sh", 'TERMUX_PKG_EXTRA_CONFIGURE_ARGS="\n',
+            'TERMUX_PKG_EXTRA_CONFIGURE_ARGS="\nCROSSCFLAGS=-O2\n')
     shutil.copy2(Path(__file__).with_name("patch_wine_paths.py"),recipe/"direct_patch_paths.py")
     replace(recipe/"build.sh","termux_step_pre_configure() {","termux_step_pre_configure() {\n\tpython3 \"$TERMUX_PKG_BUILDER_DIR/direct_patch_paths.py\" \"$TERMUX_PKG_SRCDIR\" \"$TERMUX_PREFIX\"")
     # Do not fall into an interactive shell on a failed CI compile.

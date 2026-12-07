@@ -20,8 +20,9 @@ import zipfile
 
 PIN="03e9cd534fced86f571412e33e5865575db9566b"
 IDS={"com.dbc14.xtremexbd","com.dbc14.xtremexbd.dev"}
-# The pinned Hangover recipe embeds all three translator DLLs in its own DEB.
-ROOTS=("hangover-wine",)
+# The Hangover package pulls in Wine and all three translator subpackages.
+ROOTS=("hangover",)
+PRELOADER = "opt/hangover-wine/lib/wine/aarch64-unix/wine-preloader"
 MAX_FILE=512*1024*1024
 MAX_TOTAL=2*1024*1024*1024
 MAX_FILES=40000
@@ -99,32 +100,50 @@ def link_target(rel,target,prefix,hard=False):
         result=clean_path(result)
     return result
 
-def elf_info(path):
+def elf_info(path, *, allow_static_preloader=False):
     with path.open("rb") as f:
         h=f.read(64)
         if not h.startswith(b"\x7fELF"):return None
         if len(h)!=64 or h[4:6]!=b"\x02\x01":raise ValueError("Not ARM64 little-endian ELF: "+str(path))
         kind,machine=struct.unpack_from("<HH",h,16)
-        if kind!=3 or machine!=183:raise ValueError("Not ARM64 ET_DYN/PIE: "+str(path))
+        static_preloader = kind == 2 and allow_static_preloader
+        if machine != 183 or (kind != 3 and not static_preloader):
+            raise ValueError("Not a supported ARM64 ELF: "+str(path))
+        entry_address = struct.unpack_from("<Q", h, 24)[0]
         phoff=struct.unpack_from("<Q",h,32)[0]
         ents,n=struct.unpack_from("<HH",h,54)
         if ents!=56 or not 1<=n<=1024 or phoff+ents*n>path.stat().st_size:raise ValueError("Malformed ELF headers")
         aligns=[];interp=None
+        has_dynamic_header = False
+        has_executable_entry = False
         for i in range(n):
             f.seek(phoff+i*ents)
             ptype,flags,offset,vaddr,paddr,filesz,memsz,align=struct.unpack("<IIQQQQQQ",f.read(56))
             if ptype==1:
                 if filesz>memsz or offset+filesz>path.stat().st_size or align<4096:raise ValueError("Invalid ELF segment")
                 aligns.append(align)
+                if flags & 1 and vaddr <= entry_address < vaddr + filesz:
+                    has_executable_entry = True
+            if ptype == 2:
+                has_dynamic_header = True
             if ptype==3:
                 if not 1<=filesz<=256:raise ValueError("Invalid ELF interpreter")
                 f.seek(offset);interp=f.read(filesz).rstrip(b"\0").decode("ascii")
                 if interp not in ("/system/bin/linker64","/apex/com.android.runtime/bin/linker64"):raise ValueError("Not Android Bionic ELF: "+interp)
         if not aligns:raise ValueError("No loadable ELF segments")
-        return {"pie":interp is not None,"min_page_alignment":min(aligns)}
+        info = {"pie":interp is not None,"min_page_alignment":min(aligns)}
+        if static_preloader:
+            if interp is not None or has_dynamic_header or not has_executable_entry:
+                raise ValueError("Wine preloader is not a static executable")
+            info["static_executable"] = True
+        return info
 
 def ignored(rel):
-    return rel.startswith(("include/","share/man/","share/info/","lib/pkgconfig/","share/pkgconfig/","lib/cmake/")) or rel.endswith((".a",".la",".pc"))
+    # The libllvm package installs these optional aliases to LLVM developer
+    # commands, whose files are in packages the game runtime does not use.
+    if rel in {"bin/dlltool", "bin/dwp", "bin/readtapi", "bin/windres"}:
+        return True
+    return rel.startswith(("include/","share/man/","share/info/","lib/pkgconfig/","share/pkgconfig/","lib/cmake/")) or rel.endswith((".a",".la",".o",".pc"))
 
 def extract(selected,prefix,stage):
     files={};links={};total=0
@@ -177,7 +196,8 @@ def build(debs,app_id,out):
         files,links=extract(selected,prefix,Path(tmp))
         with zipfile.ZipFile(assets/"runtime-data.zip","w",zipfile.ZIP_DEFLATED,compresslevel=4) as z:
             for rel,f in sorted(files.items()):
-                info=elf_info(f);entry={"path":rel,"size":f.stat().st_size,"sha256":hashfile(f)}
+                info=elf_info(f, allow_static_preloader=rel == PRELOADER)
+                entry={"path":rel,"size":f.stat().st_size,"sha256":hashfile(f)}
                 if info:
                     name="libdbc14_"+hashlib.sha256(rel.encode()).hexdigest()[:24]+".so"
                     if name in seen_native:raise ValueError("Native path collision")
@@ -189,6 +209,7 @@ def build(debs,app_id,out):
         entries.extend({"path":rel,"kind":"link","target":link["target"]} for rel,link in sorted(links.items()))
     names={e["path"]:e for e in entries}
     for required in ("opt/hangover-wine/bin/wine","opt/hangover-wine/bin/wineserver",
+                     PRELOADER,"lib/libvulkan_freedreno.so",
                      "opt/hangover-wine/lib/wine/aarch64-unix/ntdll.so",
                      "opt/hangover-wine/lib/wine/aarch64-windows/wowbox64.dll",
                      "opt/hangover-wine/lib/wine/aarch64-windows/libwow64fex.dll",

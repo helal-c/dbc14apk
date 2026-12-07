@@ -23,4 +23,10 @@ class BundleTests(unittest.TestCase):
             p.write_bytes(h+ph);self.assertEqual(elf_info(p),{"pie":False,"min_page_alignment":16384})
             struct.pack_into("<H",h,18,62);p.write_bytes(h+ph)
             with self.assertRaises(ValueError):elf_info(p)
+            struct.pack_into("<HHQ",h,16,2,183,64);p.write_bytes(h+ph)
+            with self.assertRaises(ValueError):elf_info(p)
+            self.assertEqual(elf_info(p,allow_static_preloader=True),
+                             {"pie":False,"min_page_alignment":16384,"static_executable":True})
+            struct.pack_into("<Q",h,24,120);p.write_bytes(h+ph)
+            with self.assertRaises(ValueError):elf_info(p,allow_static_preloader=True)
 if __name__=="__main__":unittest.main()

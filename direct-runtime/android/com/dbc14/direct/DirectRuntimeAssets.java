@@ -142,7 +142,8 @@ public final class DirectRuntimeAssets {
                     File f=new File(libs,name);
                     if(!f.getCanonicalFile().getParentFile().equals(libs)||!f.isFile()||f.length()!=e.getLong("size")||!sha(f).equals(e.getString("sha256")))
                         throw new IOException("Missing/modified APK native ELF: "+name);
-                    if(e.getBoolean("pie")&&!f.canExecute())throw new IOException("Android did not extract executable native file: "+name);
+                    if((e.getBoolean("pie")||e.optBoolean("static_executable"))&&!f.canExecute())
+                        throw new IOException("Android did not extract executable native file: "+name);
                     link(stage,path,f.getAbsolutePath());
                 }
             }
