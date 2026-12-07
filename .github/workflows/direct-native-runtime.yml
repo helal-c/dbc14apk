@@ -19,8 +19,8 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: direct-native-runtime-dev
-  cancel-in-progress: false
+  group: direct-native-runtime-${{ inputs.stable_id && 'release' || 'dev' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   native-build:
     runs-on: ubuntu-latest

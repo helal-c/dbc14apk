@@ -43,10 +43,14 @@ def configure(root,app_id):
     )
     (mpg123 / "mpg123.subpackage.sh").unlink()
 
+    # The OpenGL metapackage requires Mesa at runtime. Termux's source build
+    # skips that package because its regular installations can fetch Mesa later.
+    replace(root / "packages/opengl/build.sh", 'TERMUX_PKG_ANTI_BUILD_DEPENDS="mesa"\n', "")
+
     recipe=root/"x11-packages/hangover-wine"
     # This build uses the generic loader at both build time and runtime.
     replace(recipe / "build.sh", "sdl2, vulkan-loader, xorg-xrandr",
-            "sdl2, vulkan-loader-generic, xorg-xrandr")
+            "sdl2, mesa-vulkan-icd-freedreno, vulkan-loader-generic, xorg-xrandr")
     replace(recipe / "build.sh",
             'TERMUX_PKG_BUILD_DEPENDS="libandroid-spawn-static, vulkan-loader-generic"\n'
             'TERMUX_PKG_ANTI_BUILD_DEPENDS="vulkan-loader"\n',
