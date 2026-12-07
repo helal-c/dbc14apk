@@ -10,38 +10,67 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 340
     outputs:
       run_id: ${{ steps.request.outputs.run_id }}
       stable_id: ${{ steps.request.outputs.stable_id }}
       version_code: ${{ steps.request.outputs.version_code }}
+      graphics_run_id: ${{ steps.request.outputs.graphics_run_id }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate explicit native artifact request
+      - name: Wait for the selected native compile and validate its artifact
         id: request
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import json,os,subprocess
+          import json,os,subprocess,time
           r=json.load(open("direct-runtime/combined-request.json"))
           run=r["native_run_id"]
+          sha=r["native_head_sha"]
           stable=r.get("stable_id",False)
           version=r.get("release_version_code",0)
+          graphics=r.get("graphics_run_id",0)
+          wait=r.get("wait_for_native",False)
           assert type(run) is int and run>0
-          assert type(stable) is bool
+          assert isinstance(sha,str) and len(sha)==40 and all(c in "0123456789abcdef" for c in sha)
+          assert type(stable) is bool and type(wait) is bool
+          assert type(graphics) is int and graphics>=0
           assert type(version) is int and (1000<version<=2100000000 if stable else version==0)
-          result=json.loads(subprocess.check_output(["gh","api",f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}'],text=True))
-          assert result["conclusion"]=="success" and result["head_branch"]=="direct-runtime" and result["path"]==".github/workflows/direct-native-runtime.yml"
-          artifacts=json.loads(subprocess.check_output(["gh","api",f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}/artifacts'],text=True))["artifacts"]
-          assert any(a["name"]=="Direct-native-payload-DEV" and not a["expired"] for a in artifacts)
+          # Explicit one-off request for the existing public-repo CI build.
+          # No restart, no polling from the chat, and no write permissions.
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api",path],text=True,timeout=60))
+          repo=os.environ["GITHUB_REPOSITORY"]
+          deadline=time.monotonic()+330*60
+          last=None
+          while True:
+              result=api(f"repos/{repo}/actions/runs/{run}")
+              assert result["head_sha"]==sha and result["head_branch"]=="direct-runtime" and result["path"]==".github/workflows/direct-native-runtime.yml"
+              status=result["status"]
+              if status!=last:
+                  print("Selected native run",run,status,flush=True)
+                  last=status
+              if status=="completed":
+                  if result["conclusion"]!="success":
+                      raise SystemExit("Native build did not succeed: "+str(result["conclusion"]))
+                  break
+              if not wait or time.monotonic()>=deadline:
+                  raise SystemExit("Selected native build is not complete")
+              time.sleep(120)
+          artifacts=api(f"repos/{repo}/actions/runs/{run}/artifacts")["artifacts"]
+          hits=[a for a in artifacts if a["name"]=="Direct-native-payload-DEV" and not a["expired"]]
+          assert len(hits)==1 and hits[0]["size_in_bytes"]>0
+          print("Validated native payload artifact",hits[0]["id"],flush=True)
           with open(os.environ["GITHUB_OUTPUT"],"a") as f:
-              f.write(f"run_id={run}\nstable_id={str(stable).lower()}\nversion_code={version}\n")
+              f.write(f"run_id={run}\nstable_id={str(stable).lower()}\nversion_code={version}\ngraphics_run_id={graphics or ''}\n")
           PY
   combine:
     needs: validate
     uses: ./.github/workflows/direct-host.yml
     with:
       native_run_id: ${{ needs.validate.outputs.run_id }}
+      graphics_run_id: ${{ needs.validate.outputs.graphics_run_id }}
       stable_id: ${{ needs.validate.outputs.stable_id == 'true' }}
       release_version_code: ${{ fromJSON(needs.validate.outputs.version_code) }}
     secrets: inherit

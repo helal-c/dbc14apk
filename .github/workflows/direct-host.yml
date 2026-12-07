@@ -28,6 +28,10 @@ on:
         description: 'Successful Direct native payload Actions run ID (leave empty for host-only tests)'
         type: string
         default: ''
+      graphics_run_id:
+        description: 'Optional successful matching DXVK validation run'
+        type: string
+        default: ''
   workflow_call:
     inputs:
       stable_id:
@@ -42,6 +46,9 @@ on:
       same_run_payload:
         type: boolean
         default: false
+      graphics_run_id:
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -129,8 +136,48 @@ jobs:
           mkdir -p direct-x11/lorie-app/src/main/jniLibs/arm64-v8a
           cp -a native-payload/jniLibs/arm64-v8a/. direct-x11/lorie-app/src/main/jniLibs/arm64-v8a/
           cp -a native-payload/assets/direct/. direct-x11/lorie/src/main/assets/direct/
+      - name: Verify the selected graphics build provenance
+        if: (inputs.native_run_id != '' || inputs.same_run_payload) && inputs.graphics_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GRAPHICS_RUN_ID: ${{ inputs.graphics_run_id }}
+        run: |
+          python - <<'PY'
+          import base64,json,os,subprocess
+          from pathlib import Path
+          repo=os.environ["GITHUB_REPOSITORY"];run=os.environ["GRAPHICS_RUN_ID"]
+          assert run.isdecimal() and len(run)<20
+          def api(path):return json.loads(subprocess.check_output(["gh","api",path],text=True))
+          info=api(f"repos/{repo}/actions/runs/{run}")
+          assert info["status"]=="completed" and info["conclusion"]=="success"
+          assert info["head_branch"]=="direct-runtime" and info["path"]==".github/workflows/direct-graphics.yml"
+          # Reuse the compiler output only when all build inputs are byte-identical.
+          for path in ("direct-runtime/graphics/build.sh","direct-runtime/graphics/d3d9_probe.c",".github/workflows/direct-graphics.yml"):
+              f=api(f"repos/{repo}/contents/{path}?ref={info['head_sha']}")
+              assert f["encoding"]=="base64" and base64.b64decode(f["content"])==Path(path).read_bytes(),path
+          artifacts=api(f"repos/{repo}/actions/runs/{run}/artifacts")["artifacts"]
+          hits=[a for a in artifacts if a["name"]=="Direct-graphics-validation-only" and not a["expired"]]
+          assert len(hits)==1
+          print("Verified graphics source run",run,info["head_sha"],"artifact",hits[0]["id"])
+          PY
+      - uses: actions/download-artifact@v4
+        if: (inputs.native_run_id != '' || inputs.same_run_payload) && inputs.graphics_run_id != ''
+        with:
+          name: Direct-graphics-validation-only
+          path: verified-graphics
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.graphics_run_id }}
+      - name: Integrate previously verified DXVK source build
+        if: (inputs.native_run_id != '' || inputs.same_run_payload) && inputs.graphics_run_id != ''
+        env:
+          GRAPHICS_RUN_ID: ${{ inputs.graphics_run_id }}
+        run: |
+          python direct-runtime/graphics/check_artifact.py verified-graphics
+          mkdir -p graphics-report
+          mv verified-graphics direct-x11/lorie/src/main/assets/direct/graphics
+          echo "DXVK_SOURCE_BUILD=success; verified run $GRAPHICS_RUN_ID" | tee graphics-report/status.txt
       - name: Build optional DXVK D3D9 graphics backend from pinned source
-        if: inputs.native_run_id != '' || inputs.same_run_payload
+        if: (inputs.native_run_id != '' || inputs.same_run_payload) && inputs.graphics_run_id == ''
         env:
           STABLE_ID: ${{ inputs.stable_id }}
         run: |
@@ -138,7 +185,7 @@ jobs:
           mkdir -p graphics-report
           sudo apt-get install -y meson ninja-build glslang-tools g++-mingw-w64-i686-posix g++-mingw-w64-x86-64-posix
           if bash direct-runtime/graphics/build.sh "$RUNNER_TEMP/direct-graphics" > graphics-report/build.log 2>&1; then
-            (cd "$RUNNER_TEMP/direct-graphics" && sha256sum -c SHA256SUMS.txt)
+            python direct-runtime/graphics/check_artifact.py "$RUNNER_TEMP/direct-graphics"
             mv "$RUNNER_TEMP/direct-graphics" direct-x11/lorie/src/main/assets/direct/graphics
             echo 'DXVK_SOURCE_BUILD=success' | tee graphics-report/status.txt
           else
