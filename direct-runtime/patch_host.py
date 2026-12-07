@@ -10,7 +10,8 @@ import os
 import re
 from patch_x11 import patch as patch_touch
 
-APP_ID = "com.dbc14.direct.host"
+APP_ID = "com.dbc14.xtremexbd"
+DEV_ID = APP_ID + ".dev"
 PACKAGE = "dbc14-x11-host"
 
 def replace_once(path, old, new):
@@ -19,13 +20,15 @@ def replace_once(path, old, new):
         raise ValueError("Unexpected upstream anchor in " + str(path) + ": " + old[:100])
     path.write_text(text.replace(old, new), encoding="utf-8")
 
-def patch(root):
+def patch(root, release=False, version_code=1001):
+    app_id = APP_ID if release else DEV_ID
+    if not 1 <= version_code <= 2100000000: raise ValueError("Invalid Android version code")
     root = Path(root).resolve(strict=True)
     patch_touch(root)
     app = root / "lorie-app/build.gradle"
-    replace_once(app, 'applicationId "com.termux.x11"', 'applicationId "' + APP_ID + '"')
-    replace_once(app, '        versionCode 15', '        versionCode 1')
-    replace_once(app, '        versionName termuxX11VersionName', '        versionName "0.3-direct-host-test"')
+    replace_once(app, 'applicationId "com.termux.x11"', 'applicationId "' + app_id + '"')
+    replace_once(app, '        versionCode 15', '        versionCode '+str(version_code))
+    replace_once(app, '        versionName termuxX11VersionName', '        versionName "0.4-direct-host-'+str(version_code)+'"')
     replace_once(app, """        storeFile file('testkey_untrusted.jks')
         keyAlias 'alias'
         storePassword 'xrj45yWGLbsO7W0v'
@@ -35,14 +38,14 @@ def patch(root):
         keyPassword System.getenv('DBC14_HOST_KEY_PASSWORD')""")
     # Only the default flavor is built. Do not use sharedUid or the original
     # Termux signature, which would require a different trust relationship.
-    replace_once(app, '        targetSdkVersion 34\n        versionCode 1',
-                 '        targetSdkVersion 34\n        ndk { abiFilters "arm64-v8a" }\n        versionCode 1')
+    replace_once(app, '        targetSdkVersion 34\n        versionCode '+str(version_code),
+                 '        targetSdkVersion 34\n        ndk { abiFilters "arm64-v8a" }\n        versionCode '+str(version_code))
     library = root / "lorie/build.gradle"
     replace_once(library, '        targetSdkVersion 34\n        buildConfigField',
                  '        targetSdkVersion 34\n        ndk { abiFilters "arm64-v8a" }\n        buildConfigField')
     loader = root / "shell-loader/build.gradle"
     replace_once(loader, 'ext.targetApplicationId = "com.termux.x11"',
-                 'ext.targetApplicationId = "' + APP_ID + '"')
+                 'ext.targetApplicationId = "' + app_id + '"')
     replace_once(loader, 'android.defaultConfig.buildConfigField "int", "SIGNATURE", String.valueOf(Arrays.hashCode(keyStore.getCertificate(signingConfig.keyAlias).getEncoded()))',
                  'android.defaultConfig.buildConfigField "String", "CERT_SHA256", "\\\"" + java.security.MessageDigest.getInstance("SHA-256").digest(keyStore.getCertificate(signingConfig.keyAlias).getEncoded()).encodeHex().toString() + "\\\""')
     java = root / "shell-loader/src/main/java/com/termux/x11/Loader.java"
@@ -91,9 +94,44 @@ def patch(root):
                  '            android:launchMode="singleInstance"\n            android:screenOrientation="sensorLandscape"\n')
     replace_once(manifest, '            android:documentLaunchMode="intoExisting"\n',
                  '            android:documentLaunchMode="intoExisting"\n            android:screenOrientation="sensorLandscape"\n')
-    print("Direct Host: separate app ID, arm64-only, companion paths, SHA-256 certificate verification and landscape touch UI")
+    prefs = root / "lorie/src/main/res/xml/preferences.xml"
+    for key,old,new in (
+        ("fullscreen","false","true"),("hideCutout","false","true"),
+        ("displayStretch","false","true"),("forceOrientation","auto","landscape"),
+        ("showAdditionalKbd","true","false"),("adjustHeightForEK","true","false"),
+    ):
+        replace_once(prefs,'app:key="'+key+'" app:defaultValue="'+old+'"',
+                     'app:key="'+key+'" app:defaultValue="'+new+'"')
+    # Make the update entry available when no game/display session is connected.
+    activity=root/"lorie/src/main/java/com/termux/x11/MainActivity.java"
+    replace_once(activity,
+        '        frm = findViewById(R.id.frame);',
+        '        frm = findViewById(R.id.frame);\n'
+        '        android.widget.Button directUpdate = new android.widget.Button(this);\n'
+        '        directUpdate.setText("Install app update");\n'
+        '        directUpdate.setOnClickListener(v -> { if (!getLorieView().connected()) startActivity(new Intent(this, com.dbc14.direct.DirectUpdateActivity.class)); });\n'
+        '        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(directUpdate);')
+    # The updater has a narrow FileProvider rather than exposing all app files.
+    replace_once(manifest,'    <uses-permission android:name="android.permission.INTERNET" />',
+        '    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />')
+    replace_once(manifest,'        <activity\n            android:name=".MainActivity"',
+        '        <provider android:name="com.dbc14.direct.DirectUpdateProvider" android:authorities="${applicationId}.direct.update" android:exported="false" android:grantUriPermissions="true">\n'
+        '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/direct_update_paths"/>\n'
+        '        </provider>\n'
+        '        <activity android:name="com.dbc14.direct.DirectUpdateActivity" android:exported="false" android:screenOrientation="sensorLandscape"/>\n'
+        '        <activity\n            android:name=".MainActivity"'.replace(r"\$","$"))
+    resource=root/"lorie/src/main/res/xml/direct_update_paths.xml"
+    resource.write_text('<?xml version="1.0" encoding="utf-8"?><paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="verified_update" path="direct-update/"/></paths>',encoding="utf-8")
+    import shutil
+    java=root/"lorie/src/main/java/com/dbc14/direct"
+    for name in ("DirectUpdateActivity.java","DirectUpdateProvider.java"):
+        shutil.copy2(Path(__file__).resolve().parent/"android/com/dbc14/direct"/name,java/name)
+    print("Direct Host:", app_id, "versionCode",version_code,"immersive adaptive display and verified local updater")
 
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkout", type=Path)
-    patch(p.parse_args().checkout)
+    p.add_argument("--release-id",action="store_true")
+    p.add_argument("--version-code",type=int,default=1001)
+    a=p.parse_args()
+    patch(a.checkout,a.release_id,a.version_code)

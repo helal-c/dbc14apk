@@ -11,9 +11,11 @@ import shutil
 import subprocess
 import sys
 import time
+from display_config import render_size,screen_from_xdpyinfo,dimensions
 
 DISPLAY = ":14"
-HOST_COMPONENT = "com.dbc14.direct.host/com.termux.x11.MainActivity"
+APP_ID = "com.dbc14.xtremexbd"
+DEV_ID = APP_ID + ".dev"
 
 def display_ready(xdpyinfo, env):
     try:
@@ -23,6 +25,28 @@ def display_ready(xdpyinfo, env):
     except subprocess.TimeoutExpired:
         return False
 
+def x11_size(xinfo,env):
+    result=subprocess.run([xinfo],env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,check=True)
+    return screen_from_xdpyinfo(result.stdout)
+
+def set_prefs(exe,env,*values):
+    result=subprocess.run([exe,*values],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=20)
+    if result.returncode or "Something went wrong" in result.stdout:
+        raise RuntimeError("Display settings rejected: "+result.stdout[:500])
+
+def wait_size(xinfo,env,expected=None,settle=3):
+    deadline=time.monotonic()+20
+    old=None; count=0
+    while time.monotonic()<deadline:
+        try:
+            current=x11_size(xinfo,env)
+            if current==old:count+=1
+            else:old=current;count=1
+            if count>=settle and (expected is None or current==expected):return current
+        except (OSError,ValueError,subprocess.SubprocessError):count=0
+        time.sleep(.6)
+    raise RuntimeError("Android X11 display size did not settle"+(" to "+expected if expected else ""))
+
 def launch(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("action",choices=("setup","run","probe"))
@@ -31,6 +55,9 @@ def launch(argv=None):
     p.add_argument("--renderer",choices=("wined3d","dxvk"),default="wined3d")
     p.add_argument("--profile",choices=("smooth","balanced","hd"),default="balanced")
     p.add_argument("--touch",action="store_true")
+    p.add_argument("--dev",action="store_true",help="Use the disposable CI test host")
+    p.add_argument("--aspect-mode",choices=("adaptive","stretch"),default="adaptive")
+    p.add_argument("--native-size",help="Optional known physical landscape dimensions; otherwise measure X11")
     p.add_argument("--debug",action="store_true")
     for flag in ("icd","dll","sha256","pad-dll","pad-sha256","probe-exe"):
         p.add_argument("--"+flag)
@@ -39,7 +66,8 @@ def launch(argv=None):
         p.error("This developer runner requires ARM64 Termux.")
     x11=shutil.which("dbc14-x11")
     xinfo=shutil.which("xdpyinfo")
-    if not x11 or not xinfo or not shutil.which("hangover-wine"):
+    pref=shutil.which("dbc14-x11-preference")
+    if not x11 or not xinfo or not pref or not shutil.which("hangover-wine"):
         p.error("Install the matching Direct Host companion and trusted Hangover/X11 dependencies first.")
     env=os.environ.copy()
     env["DISPLAY"]=DISPLAY
@@ -65,15 +93,27 @@ def launch(argv=None):
                     raise RuntimeError("Direct Host server not ready. See "+str(log))
                 time.sleep(.3)
             # Explicit user-initiated foreground launch of our own package.
-            start=subprocess.run(["/system/bin/am","start","-n",HOST_COMPONENT],
+            component=(DEV_ID if args.dev else APP_ID)+"/com.termux.x11.MainActivity"
+            start=subprocess.run(["/system/bin/am","start","-n",component],
                                  stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=15)
             if start.returncode or "Error:" in start.stdout:
                 raise RuntimeError("Install/open the matching Direct Host APK: "+start.stdout.strip())
-            print("Direct Host ready on",DISPLAY,"; X11 log:",log,flush=True)
+            # First use actual host dimensions, then lower the resolution with the
+            # same aspect ratio. Fixed 16:9 stretch is an optional fallback.
+            set_prefs(pref,env,"fullscreen:true","hideCutout:true","forceOrientation:landscape",
+                      "showAdditionalKbd:false","adjustHeightForEK:false","displayResolutionMode:native")
+            time.sleep(2)
+            native=args.native_size or wait_size(xinfo,env,settle=4)
+            dimensions(native)
+            size=render_size(native,args.profile,args.aspect_mode)
+            set_prefs(pref,env,"displayResolutionCustom:"+size,"displayResolutionMode:custom","displayStretch:true","adjustResolution:true")
+            actual=wait_size(xinfo,env,expected=size,settle=3)
+            cmd.extend(["--screen-size",actual])
+            print("Direct Host ready:",native,"render:",actual,"mode:",args.aspect_mode,"log:",log,flush=True)
             if args.touch and args.action in ("run","probe"):
                 print("Return to Termux for the pairing code, then open the Host and pair.",flush=True)
             return subprocess.run(cmd,env=env).returncode
-    except (OSError,RuntimeError,subprocess.SubprocessError) as e:
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as e:
         print("Direct Host:",e,file=sys.stderr)
         return 2
     except KeyboardInterrupt:

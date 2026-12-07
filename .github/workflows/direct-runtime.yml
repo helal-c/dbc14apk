@@ -20,7 +20,7 @@ jobs:
       - name: Validate independent runtime code
         working-directory: direct-runtime
         run: |
-          python -m py_compile direct.py benchmark.py test_direct.py patch_x11.py
+          python -m py_compile direct.py benchmark.py test_direct.py patch_x11.py patch_host.py host_session.py display_config.py
           python -m unittest -v test_direct
       - uses: actions/setup-java@v4
         with:

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from display_config import dimensions,sync_game_ini
 
 ROOT = Path.home() / ".local/share/dbc14-direct"
 RESOLUTIONS = {"smooth": "960x540", "balanced": "1280x720", "hd": "1920x1080"}
@@ -264,7 +265,9 @@ def command(args, root, exe, arch):
             if not sys.stdin.isatty():
                 raise RuntimeError_("Interactive pairing requires a terminal.")
             input("Press Enter to launch: ")
-        resolution = RESOLUTIONS[args.profile]
+        resolution = args.screen_size or RESOLUTIONS[args.profile]
+        dimensions(resolution)
+        if args.action == "run": print(sync_game_ini(prefix,resolution),flush=True)
         target = exe
         if args.action == "probe":
             target = Path(args.probe_exe).expanduser().resolve(strict=True)
@@ -291,6 +294,7 @@ def main(argv=None):
     parser.add_argument("--renderer", choices=("wined3d", "dxvk"), default="wined3d")
     parser.add_argument("--profile", choices=RESOLUTIONS, default="balanced")
     parser.add_argument("--display", default=":1")
+    parser.add_argument("--screen-size",help="Verified landscape X11 render size")
     parser.add_argument("--icd", help="Explicit local driver manifest; never selected automatically")
     parser.add_argument("--dll", help="Local official DXVK d3d9.dll")
     parser.add_argument("--sha256", help="Expected SHA-256 of that DLL")
