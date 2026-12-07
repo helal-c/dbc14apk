@@ -131,9 +131,21 @@ jobs:
           cp -a native-payload/assets/direct/. direct-x11/lorie/src/main/assets/direct/
       - name: Build optional DXVK D3D9 graphics backend from pinned source
         if: inputs.native_run_id != '' || inputs.same_run_payload
+        env:
+          STABLE_ID: ${{ inputs.stable_id }}
         run: |
+          # Never place an incomplete DXVK asset set into a signed APK.
+          mkdir -p graphics-report
           sudo apt-get install -y meson ninja-build glslang-tools g++-mingw-w64-i686-posix g++-mingw-w64-x86-64-posix
-          bash direct-runtime/graphics/build.sh direct-x11/lorie/src/main/assets/direct/graphics
+          if bash direct-runtime/graphics/build.sh "$RUNNER_TEMP/direct-graphics" > graphics-report/build.log 2>&1; then
+            (cd "$RUNNER_TEMP/direct-graphics" && sha256sum -c SHA256SUMS.txt)
+            mv "$RUNNER_TEMP/direct-graphics" direct-x11/lorie/src/main/assets/direct/graphics
+            echo 'DXVK_SOURCE_BUILD=success' | tee graphics-report/status.txt
+          else
+            tail -n 80 graphics-report/build.log
+            echo 'DXVK_SOURCE_BUILD=failed; WineD3D-only developer build' | tee graphics-report/status.txt
+            if [ "$STABLE_ID" = true ]; then exit 1; fi
+          fi
       - name: Prepare isolated test key or approved permanent release key
         env:
           STABLE_ID: ${{ inputs.stable_id }}
@@ -183,11 +195,19 @@ jobs:
           grep -q '/libexec/dbc14-x11/loader.apk$' direct-host-test/companion-paths.txt
           if grep -E '/bin/termux-x11($|[-/])|/libexec/termux-x11/' direct-host-test/companion-paths.txt; then exit 1; fi
           cp direct-runtime/README.md direct-host-test/
+          if [ -f graphics-report/status.txt ]; then cp graphics-report/status.txt direct-host-test/graphics-status.txt; fi
           cp direct-runtime/host_session.py direct-runtime/direct.py direct-runtime/display_config.py direct-host-test/
           (cd direct-host-test && sha256sum *.apk *.deb > SHA256SUMS.txt)
       - name: Verify native payload survives APK packaging
         if: inputs.native_run_id != '' || inputs.same_run_payload
         run: python direct-runtime/verify_native_apk.py direct-host-test/DBC14-Direct-Host-DEV.apk
+      - name: Keep graphics build report
+        if: always() && (inputs.native_run_id != '' || inputs.same_run_payload)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Direct-graphics-build-report
+          path: graphics-report/
+          if-no-files-found: warn
       - name: Preserve exact corresponding source and licenses
         run: |
           cp direct-x11/LICENSE direct-host-test/Termux-X11-LICENSE.txt

@@ -1,0 +1,47 @@
+name: Direct combined Android build request
+on:
+  push:
+    branches: [direct-runtime]
+    paths:
+      - 'direct-runtime/combined-request.json'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.request.outputs.run_id }}
+      stable_id: ${{ steps.request.outputs.stable_id }}
+      version_code: ${{ steps.request.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate explicit native artifact request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,os,subprocess
+          r=json.load(open("direct-runtime/combined-request.json"))
+          run=r["native_run_id"]
+          stable=r.get("stable_id",False)
+          version=r.get("release_version_code",0)
+          assert type(run) is int and run>0
+          assert type(stable) is bool
+          assert type(version) is int and (1000<version<=2100000000 if stable else version==0)
+          result=json.loads(subprocess.check_output(["gh","api",f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}'],text=True))
+          assert result["conclusion"]=="success" and result["head_branch"]=="direct-runtime" and result["path"]==".github/workflows/direct-native-runtime.yml"
+          artifacts=json.loads(subprocess.check_output(["gh","api",f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}/artifacts'],text=True))["artifacts"]
+          assert any(a["name"]=="Direct-native-payload-DEV" and not a["expired"] for a in artifacts)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write(f"run_id={run}\nstable_id={str(stable).lower()}\nversion_code={version}\n")
+          PY
+  combine:
+    needs: validate
+    uses: ./.github/workflows/direct-host.yml
+    with:
+      native_run_id: ${{ needs.validate.outputs.run_id }}
+      stable_id: ${{ needs.validate.outputs.stable_id == 'true' }}
+      release_version_code: ${{ fromJSON(needs.validate.outputs.version_code) }}
+    secrets: inherit
