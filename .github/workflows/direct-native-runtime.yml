@@ -4,6 +4,7 @@ on:
     branches: [direct-runtime]
     paths:
       - 'direct-runtime/native/**'
+      - '.github/workflows/direct-native-runtime.yml'
   workflow_dispatch:
     inputs:
       stable_id:
@@ -57,7 +58,6 @@ jobs:
         working-directory: termux-recipes
         run: |
           set -euo pipefail
-          mkdir -p direct-debs
           image="ghcr.io/termux/package-builder@sha256:a57cb23864419a08c2968af1a3d833d56ce3d5a40c10662710823dad5a13c4be"
           docker pull "$image"
           printf '%s\n' "$image" > ../native-build-info/builder-image.txt
@@ -69,11 +69,11 @@ jobs:
               if [ -L /system ]; then sudo ln -sfn /data/data/"$DIRECT_APP_ID"/aosp /system; fi
               cd /home/builder/termux-packages
               # Never pass -i/-I: every dependency must be built for the same app prefix.
-              ./build-package.sh -a aarch64 -j 4 -C -o "$PWD/direct-debs" hangover-wine
+              ./build-package.sh -a aarch64 -j 4 -C hangover-wine
             ' 2>&1 | tee ../native-build-info/native-build.log
       - name: Package and inspect actual compiled runtime
         run: |
-          python direct-runtime/native/make_bundle.py termux-recipes/direct-debs native-payload --app-id "$DIRECT_APP_ID"
+          python direct-runtime/native/make_bundle.py termux-recipes/output native-payload --app-id "$DIRECT_APP_ID"
           cp native-build-info/builder-image.txt native-payload/assets/direct/
           cp native-build-info/recipe-commit.txt native-payload/assets/direct/
           cp native-build-info/recipe-changes.diff native-payload/assets/direct/

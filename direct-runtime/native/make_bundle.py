@@ -20,7 +20,8 @@ import zipfile
 
 PIN="03e9cd534fced86f571412e33e5865575db9566b"
 IDS={"com.dbc14.xtremexbd","com.dbc14.xtremexbd.dev"}
-ROOTS=("hangover-wine","hangover-wowbox64","hangover-libwow64fex","hangover-libarm64ecfex")
+# The pinned Hangover recipe embeds all three translator DLLs in its own DEB.
+ROOTS=("hangover-wine",)
 MAX_FILE=512*1024*1024
 MAX_TOTAL=2*1024*1024*1024
 MAX_FILES=40000
