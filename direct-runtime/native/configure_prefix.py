@@ -19,6 +19,19 @@ def configure(root,app_id):
     if subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()!=PIN:
         raise ValueError("Unexpected Termux package recipe revision")
     replace(root/"scripts/properties.sh",'TERMUX_APP__PACKAGE_NAME="com.termux"','TERMUX_APP__PACKAGE_NAME="'+app_id+'"')
+    # Hosted Docker runners may deny FUSE mounts. Build with a private
+    # physical NDK copy instead, preserving the upstream patch/install steps.
+    toolchain=root/"scripts/build/toolchain/termux_setup_toolchain_30.sh"
+    source=toolchain.read_text(encoding="utf-8")
+    begin='\tif ! mountpoint -q "${TERMUX_STANDALONE_TOOLCHAIN}"; then\n'.replace(r'\$','$')
+    marker='\n\tif [ -f "${TERMUX_STANDALONE_TOOLCHAIN}/.termux-standalone-toolchain" ]; then'.replace(r'\$','$')
+    if source.count(begin)!=1 or source.count(marker)!=1:raise ValueError("Unexpected toolchain overlay anchors")
+    a=source.index(begin);b=source.index(marker,a)
+    source=source[:a]+'''	if [ ! -f "${TERMUX_STANDALONE_TOOLCHAIN}/.termux-standalone-toolchain" ]; then
+		cp -a --reflink=auto "${NDK}/toolchains/llvm/prebuilt/linux-x86_64/." "${TERMUX_STANDALONE_TOOLCHAIN}/"
+	fi
+'''.replace(r'\$','$')+source[b:]
+    toolchain.write_text(source,encoding="utf-8")
     recipe=root/"x11-packages/hangover-wine"
     shutil.copy2(Path(__file__).with_name("patch_wine_paths.py"),recipe/"direct_patch_paths.py")
     replace(recipe/"build.sh","termux_step_pre_configure() {","termux_step_pre_configure() {\n\tpython3 \"$TERMUX_PKG_BUILDER_DIR/direct_patch_paths.py\" \"$TERMUX_PKG_SRCDIR\" \"$TERMUX_PREFIX\"")

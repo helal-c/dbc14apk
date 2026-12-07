@@ -39,10 +39,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p direct-debs
-          docker pull ghcr.io/termux/package-builder
-          image="$(docker image inspect ghcr.io/termux/package-builder --format '{{index .RepoDigests 0}}')"
+          image="ghcr.io/termux/package-builder@sha256:a57cb23864419a08c2968af1a3d833d56ce3d5a40c10662710823dad5a13c4be"
+          docker pull "$image"
           printf '%s\n' "$image" > ../native-build-info/builder-image.txt
-          docker run --rm --init --cap-add SYS_ADMIN --device /dev/fuse \
+          docker run --rm --init \
             --security-opt "seccomp=$PWD/scripts/profile.json" \
             -e CI=true -v "$PWD:/home/builder/termux-packages" \
             "$image" bash -ec '
