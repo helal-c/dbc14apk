@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import secrets
 import shutil
 import struct
 import subprocess
@@ -90,7 +91,7 @@ def environment(args, arch, prefix):
     env = os.environ.copy()
     # Do not inherit Winlator or other Wine-prefix/translation overrides.
     for key in list(env):
-        if key.startswith(("WINE", "DXVK_", "BOX64_", "FEX_", "VK_")) or key in ("HODLL", "HODLL64"):
+        if key.startswith(("WINE", "DXVK_", "BOX64_", "FEX_", "VK_", "DBC14_PAD_")) or key in ("HODLL", "HODLL64"):
             env.pop(key)
     env.update(backend_env(arch, args.emulator))
     env.update(WINEPREFIX=str(prefix), DISPLAY=local_display(args.display))
@@ -112,6 +113,8 @@ def environment(args, arch, prefix):
         env["DXVK_STATE_CACHE_PATH"] = str(prefix / "cache")
     else:
         env["WINEDLLOVERRIDES"] = "d3d9=b"
+    if args.touch:
+        env["WINEDLLOVERRIDES"] += ";xinput1_3=n"
     return env
 
 def check_host(args, arch, env):
@@ -182,6 +185,38 @@ def verify_dxvk(prefix, arch):
     if m.get("arch") != arch or not target.is_file() or sha256(target) != m.get("sha256"):
         raise RuntimeError_("Installed D3D9 DLL differs from the verified setup.")
 
+def touch_target(prefix, arch):
+    return dll_target(prefix, arch).with_name("xinput1_3.dll")
+
+def install_touch(prefix, arch, source, expected):
+    if not source or not expected or not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+        raise RuntimeError_("Touch setup needs the CI-built xinput1_3.dll and its SHA-256.")
+    src = Path(source).expanduser().resolve(strict=True)
+    if src.name.lower() != "xinput1_3.dll" or not 0 < src.stat().st_size <= MAX_DLL_SIZE:
+        raise RuntimeError_("Select the matching Direct Engine input bridge.")
+    if pe_arch(src, dll=True) != arch or sha256(src) != expected.lower():
+        raise RuntimeError_("Input bridge architecture or checksum mismatch.")
+    dest = touch_target(prefix,arch)
+    fd,temp = tempfile.mkstemp(prefix=".dbc14-pad-",dir=dest.parent)
+    os.close(fd)
+    try:
+        shutil.copyfile(src,temp)
+        if sha256(temp) != expected.lower():
+            raise RuntimeError_("Input bridge copy verification failed.")
+        os.replace(temp,dest)
+    finally:
+        if os.path.exists(temp): os.unlink(temp)
+    atomic_json(prefix / "touch.json", {"arch":arch,"sha256":expected.lower()})
+
+def verify_touch(prefix, arch):
+    try:
+        meta=json.loads((prefix / "touch.json").read_text())
+    except (OSError,ValueError) as e:
+        raise RuntimeError_("Initialize the touch-specific prefix first.") from e
+    target=touch_target(prefix,arch)
+    if meta.get("arch") != arch or not target.is_file() or sha256(target) != meta.get("sha256"):
+        raise RuntimeError_("Installed input bridge failed verification.")
+
 def windows_path(path):
     # Wine's default Z: drive points at the native root in this dedicated prefix.
     p = str(Path(path).resolve())
@@ -191,6 +226,8 @@ def windows_path(path):
 
 def command(args, root, exe, arch):
     prefix = prefix_for(arch, args.emulator, args.renderer)
+    if args.touch:
+        prefix = prefix.with_name(prefix.name + '-touch')
     prefix.mkdir(parents=True, exist_ok=True)
     env = environment(args, arch, prefix)
     wine = check_host(args, arch, env)
@@ -209,13 +246,24 @@ def command(args, root, exe, arch):
                 raise RuntimeError_("Wine prefix initialization did not finish.")
             if args.renderer == "dxvk":
                 install_dxvk(prefix, arch, args.dll, args.sha256)
-            atomic_json(prefix / "runtime.json", {"arch": arch, "emulator": args.emulator, "renderer": args.renderer})
+            if args.touch:
+                install_touch(prefix, arch, args.pad_dll, args.pad_sha256)
+            atomic_json(prefix / "runtime.json", {"arch": arch, "emulator": args.emulator, "renderer": args.renderer, "touch": args.touch})
             print("Initialized", prefix)
             return 0
         if not (prefix / "system.reg").is_file() or not (prefix / "runtime.json").is_file():
             raise RuntimeError_("Initialize this isolated runtime with setup first.")
         if args.renderer == "dxvk":
             verify_dxvk(prefix, arch)
+        if args.touch:
+            verify_touch(prefix, arch)
+            env["DBC14_PAD_TOKEN"] = secrets.token_hex(16)
+            env["DBC14_PAD_PORT"] = str(20000 + secrets.randbelow(40000))
+            print("Local pairing code:", env["DBC14_PAD_PORT"] + ":" + env["DBC14_PAD_TOKEN"], flush=True)
+            print("Enter the code in the patched X11 host; then return to Termux and start.", flush=True)
+            if not sys.stdin.isatty():
+                raise RuntimeError_("Interactive pairing requires a terminal.")
+            input("Press Enter to launch: ")
         resolution = RESOLUTIONS[args.profile]
         target = exe
         if args.action == "probe":
@@ -248,6 +296,9 @@ def main(argv=None):
     parser.add_argument("--sha256", help="Expected SHA-256 of that DLL")
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--probe-exe", help="Path to the matching Windows XInput probe")
+    parser.add_argument("--touch", action="store_true", help="Use the experimental, isolated XInput 1.3 bridge")
+    parser.add_argument("--pad-dll", help="Matching Direct Engine xinput1_3.dll")
+    parser.add_argument("--pad-sha256", help="Expected SHA-256 of the input bridge")
     args = parser.parse_args(argv)
     try:
         root, exe, arch = game_info(args.game)
