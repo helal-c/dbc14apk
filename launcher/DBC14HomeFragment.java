@@ -96,7 +96,7 @@ public class DBC14HomeFragment extends Fragment {
         activity=(MainActivity)requireActivity();
         LinearLayout root=vertical(); root.setBackgroundColor(BG); root.setPadding(dp(14),dp(12),dp(14),dp(8));
         root.addView(label("Don Bradman Cricket 14",22,PRIMARY,true));
-        root.addView(label("Version 0.5  •  Android Compatibility Edition",12,MUTED,false));
+        root.addView(label("Version 0.5.1  •  Display Fit Test",12,MUTED,false));
         add(root,button("▶  Play",true,v->activity.playDBC14()),8);
         HorizontalScrollView strip=new HorizontalScrollView(activity); strip.setHorizontalScrollBarEnabled(false);
         tabs=new LinearLayout(activity); tabs.setOrientation(LinearLayout.HORIZONTAL); strip.addView(tabs);
@@ -154,8 +154,10 @@ public class DBC14HomeFragment extends Fragment {
     }
     private void graphics(){
         LinearLayout c=card("DISPLAY & PERFORMANCE");
-        String[] rv={"","960x540","1280x720","800x450"}, pv={"","STABILITY","CONSERVATIVE","PERFORMANCE"}, gv={"","turnip","vortek"}, dv={"","dxvk","wined3d"};
-        Spinner resolution=spinner(c,"Resolution",new String[]{"Keep container setting","960 × 540","1280 × 720","800 × 450"},rv,"resolution");
+        String[] rv={"","960x540","1280x720","1366x768","1024x768"}, pv={"","STABILITY","CONSERVATIVE","PERFORMANCE"}, gv={"","turnip","vortek"};
+        Spinner resolution=spinner(c,"Resolution",new String[]{"Auto fit (1280 × 720)","960 × 540","1280 × 720","1366 × 768","1024 × 768"},rv,"resolution");
+        c.addView(toggle("Sync game resolution / borderless","sync_resolution",true));
+        c.addView(toggle("Center smaller game windows","fit_window",true));
         Spinner preset=spinner(c,"Box64 preset",new String[]{"Keep container setting","Stability","Conservative","Performance"},pv,"preset");
         Spinner driver=spinner(c,"Vulkan driver",new String[]{"Keep container setting","Turnip","Vortek"},gv,"vulkan");
         add(c,button("Apply graphics settings",true,v->{
@@ -163,7 +165,7 @@ public class DBC14HomeFragment extends Fragment {
                 .putString("preset",pv[preset.getSelectedItemPosition()]).putString("vulkan",gv[driver.getSelectedItemPosition()]).apply();
             AppUtils.showToast(activity,"Saved for the next Play launch.");
         }),8);
-        c.addView(label("DXVK and other detailed settings remain available in Advanced Settings. The default keeps your working container configuration.",13,MUTED,false));
+        c.addView(label("Auto fit uses a 720p desktop and matches the game config. Choose 1366 × 768 if the menu is still cropped. Touch controls and other graphics settings are unchanged.",13,MUTED,false));
         add(c,button("Advanced settings",false,v->activity.showFragment(new ContainersFragment())),8);
     }
     private void controls(){
@@ -176,13 +178,14 @@ public class DBC14HomeFragment extends Fragment {
     }
     private String report(){
         File f=gameFolder(activity);
-        return "DBC14 v0.5\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+        return "DBC14 v0.5.1\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +"Device: "+Build.MANUFACTURER+" "+Build.MODEL+"\n"
             +"Runtime: "+(RootFS.find(activity).isValid()?"Installed":"Not installed")+"\n"
             +"Game folder: "+f.getAbsolutePath()+"\n"
             +"cricket14.exe: "+new File(f,"cricket14.exe").length()+" bytes\n"
             +"data-0.blobset.pc: "+new File(f,"data-0.blobset.pc").length()+" bytes\n"
             +"Touch: "+prefs(activity).getBoolean("touch",true)+"\n"
+            +"Display: "+prefs(activity).getString("display_result","Not yet applied")+"\n"
             +"File check: "+(ready(f)?"Passed":"Missing files");
     }
     private void diagnostics(){
