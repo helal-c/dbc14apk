@@ -105,7 +105,7 @@ public class DBC14HomeFragment extends Fragment {
         TextView heading=label("DON BRADMAN",23,PRIMARY,true);
         heading.setTypeface(Typeface.SERIF,Typeface.BOLD);text.addView(heading);
         TextView cricket=label("C R I C K E T   1 4",16,Color.rgb(200,220,136),true);text.addView(cricket);
-        text.addView(label("ANDROID COMMUNITY EDITION · v0.7",10,MUTED,false));
+        text.addView(label("ANDROID COMMUNITY EDITION · v0.8",10,MUTED,false));
         header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         root.addView(header);
         add(root,button("▶  Play",true,v->activity.playDBC14()),8);
@@ -165,6 +165,8 @@ public class DBC14HomeFragment extends Fragment {
     }
     private void graphics(){
         LinearLayout c=card("DISPLAY & PERFORMANCE");
+        add(c,button("Smooth play · 540p",true,v->{ prefs(activity).edit().putString("resolution","960x540").putString("preset","STABILITY").putBoolean("sync_resolution",true).putBoolean("fit_window",true).apply(); render(); }),4);
+        add(c,button("Balanced play · 720p",false,v->{ prefs(activity).edit().putString("resolution","1280x720").putString("preset","STABILITY").putBoolean("sync_resolution",true).putBoolean("fit_window",true).apply(); render(); }),4);
         String[] rv={"","960x540","1280x720","1366x768","1024x768"}, pv={"","STABILITY","CONSERVATIVE","PERFORMANCE"}, gv={"","turnip","vortek"};
         Spinner resolution=spinner(c,"Resolution",new String[]{"Auto fit (1280 × 720)","960 × 540","1280 × 720","1366 × 768","1024 × 768"},rv,"resolution");
         c.addView(toggle("Sync game resolution / borderless","sync_resolution",true));
@@ -184,7 +186,9 @@ public class DBC14HomeFragment extends Fragment {
         c.addView(toggle("Automatic virtual gamepad","touch",true));
         c.addView(label("Move buttons by dragging them. Select a button and open the settings tool to adjust size, shape, opacity, label or mapping. Add or remove controls using + and −. Edits are saved automatically.",13,MUTED,false));
         int id=prefs(activity).getInt("controller_profile_id",0);
-        c.addView(label(id>0?"Custom cricket layout selected":"Default dual-stick gamepad selected",14,PRIMARY,true));
+        c.addView(label(id>0?"Saved cricket layout selected":"Mobile dual-stick layout ready",14,PRIMARY,true));
+        c.addView(label("Both sticks are absolute analog controls. Drag and hold the right stick for batting/bowling gestures; release to return to center. Use triggers and the left stick at the same time. Test in Practice Nets.",13,MUTED,false));
+        c.addView(label("In-game menu: Controller input monitor shows live touch axes, triggers and pressed buttons. It confirms Android input, not the game response.",13,MUTED,false));
         add(c,button("Customize button layout",true,v->{
             com.winlator.inputcontrols.ControlsProfile p=DBC14Controller.editable(activity,false);
             if(p==null){AppUtils.showToast(activity,"Cannot prepare the controller layout.");return;}
@@ -205,18 +209,18 @@ public class DBC14HomeFragment extends Fragment {
         c.addView(opacity);c.addView(percent);
         add(c,button("Reset to default layout",false,v->new AlertDialog.Builder(activity)
             .setTitle("Reset controller layout?")
-            .setMessage("The default layout will be used on the next launch. Your previous custom profile remains saved in controller profiles.")
+            .setMessage("A fresh mobile dual-stick layout will be created on the next launch. Your previous custom profile remains saved in controller profiles.")
             .setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{
-                prefs(activity).edit().remove("controller_profile_id").remove("dbc14_opacity").apply();
+                prefs(activity).edit().remove("controller_profile_id").remove("dbc14_opacity").putBoolean("touch",true).apply();
                 render();
             }).show()),8);
         add(c,button("Manage controller profiles",false,v->activity.showFragment(new InputControlsFragment(0))),8);
         LinearLayout b=card("PHYSICAL CONTROLLER");
-        b.addView(label("Connect your Bluetooth gamepad in Android Settings. Confirm the button mapping in-game.",13,MUTED,false));
+        b.addView(label("For Bluetooth/USB gamepads, turn Automatic virtual gamepad OFF before Play, connect your controller, then test in-game. Touch mode reserves player 1 for the virtual controller.",13,MUTED,false));
     }
     private String report(){
         File f=gameFolder(activity);
-        return "DBC14 v0.7\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+        return "DBC14 v0.8\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +"Device: "+Build.MANUFACTURER+" "+Build.MODEL+"\n"
             +"Runtime: "+(RootFS.find(activity).isValid()?"Installed":"Not installed")+"\n"
             +"Game folder: "+f.getAbsolutePath()+"\n"

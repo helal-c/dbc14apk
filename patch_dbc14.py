@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 
 def replace(path, old, new):
     p = Path(path)
@@ -12,8 +13,8 @@ replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERF
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 39")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.7-dbc14"')
+replace("app/build.gradle", "versionCode 33", "versionCode 40")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.8-dbc14"')
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">Don Bradman Cricket 14</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
@@ -178,6 +179,7 @@ p = Path("app/src/main/java/com/winlator/XServerDisplayActivity.java")
 s = p.read_text(encoding="utf-8")
 old = '        if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));'
 new = '''
+        if (getIntent().getBooleanExtra("dbc14_mode", false)) inputControlsView.setDBC14Mode(true);
         if (getIntent().getBooleanExtra("dbc14_mode", false) && getIntent().getBooleanExtra("dbc14_touch", true)) {
             ControlsProfile profile = DBC14Controller.active(this, inputControlsManager);
             inputControlsView.setOverlayOpacity(DBC14Controller.opacity(this));
@@ -229,12 +231,20 @@ s = p.read_text(encoding="utf-8")
 old = 'navigationView.setNavigationItemSelectedListener(this);'
 new = old + '''
         if (getIntent().getBooleanExtra("dbc14_mode", false)) {
+            menu.add(0, 910016, 1, "Controller input monitor").setOnMenuItemClickListener(item -> {
+                if (inputControlsView != null && inputControlsView.getProfile() != null) {
+                    inputControlsView.setDBC14Monitor(!inputControlsView.isDBC14Monitor());
+                } else AppUtils.showToast(this, "Enable the touch controller first.");
+                drawerLayout.closeDrawers();
+                return true;
+            });
             menu.add(0, 910015, 0, "Customize buttons").setOnMenuItemClickListener(item -> {
                 ControlsProfile profile = DBC14Controller.editable(this, false);
                 if (profile == null) {
                     AppUtils.showToast(this, "Cannot prepare the controller layout.");
                     return true;
                 }
+                if (inputControlsView != null) inputControlsView.resetDBC14Gamepad();
                 drawerLayout.closeDrawers();
                 startActivityForResult(DBC14Controller.editor(this, profile), 9100);
                 return true;
@@ -247,11 +257,14 @@ old = 'super.onActivityResult(requestCode, resultCode, data);'
 new = old + '''
         if (requestCode == 9100 && getIntent().getBooleanExtra("dbc14_mode", false)) {
             if (inputControlsView != null && inputControlsManager != null) {
-                hideInputControls();
-                inputControlsManager = new InputControlsManager(this);
-                ControlsProfile profile = DBC14Controller.active(this, inputControlsManager);
-                inputControlsView.setOverlayOpacity(DBC14Controller.opacity(this));
-                if (profile != null) showInputControls(profile);
+                ControlsProfile current = inputControlsView.getProfile();
+                int savedId = DBC14HomeFragment.prefs(this).getInt("controller_profile_id", 0);
+                if (current != null && current.id == savedId) {
+                    inputControlsView.resetDBC14Gamepad();
+                    current.loadElements(inputControlsView);
+                    inputControlsView.setOverlayOpacity(DBC14Controller.opacity(this));
+                    inputControlsView.invalidate();
+                } else AppUtils.showToast(this, "Layout saved. Restart Play to activate it.");
             }
             return;
         }
@@ -259,3 +272,65 @@ new = old + '''
 assert s.count(old) == 1
 s = s.replace(old, new)
 p.write_text(s, encoding="utf-8")
+
+# v0.8: dedicated touch gamepad and verified upstream anchor replacements.
+mobile_layout = root / "dbc14-mobile.icp"
+layout = json.loads(mobile_layout.read_text(encoding="utf-8"))
+for side in ("LEFT", "RIGHT"):
+    bindings = ["GAMEPAD_" + side + "_THUMB_" + direction for direction in ("UP", "RIGHT", "DOWN", "LEFT")]
+    assert sum(e["type"] == "STICK" and e["bindings"] == bindings for e in layout["elements"]) == 1
+mobile_asset = Path("app/src/main/assets/dbc14/mobile.icp")
+mobile_asset.parent.mkdir(parents=True, exist_ok=True)
+mobile_asset.write_text(json.dumps(layout), encoding="utf-8")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlsProfile.java",
+    "    public boolean isVirtualGamepad() {\n        return virtualGamepad;\n    }",
+    "    public boolean isVirtualGamepad() {\n        // Wine may enumerate the controller before the overlay's first draw.\n        if (!elementsLoaded && name != null && name.startsWith(\"DBC14 \")) {\n            try {\n                JSONArray items = new JSONObject(FileUtils.readString(getProfileFile(context, id))).getJSONArray(\"elements\");\n                for (int i = 0; i < items.length(); i++) {\n                    JSONArray b = items.getJSONObject(i).getJSONArray(\"bindings\");\n                    boolean all = b.length() > 0;\n                    for (int j = 0; j < b.length(); j++)\n                        all &= Binding.fromString(b.getString(j)).isGamepad();\n                    if (all) return true;\n                }\n            } catch (Exception ignored) {}\n        }\n        return virtualGamepad;\n    }")
+
+replace("app/src/main/java/com/winlator/widget/InputControlsView.java",
+    "    private boolean showTouchscreenControls = true;",
+    "    private boolean showTouchscreenControls = true;\n    private boolean dbc14Mode, dbc14Monitor;\n    private final Paint dbc14Paint = new Paint(Paint.ANTI_ALIAS_FLAG);\n\n    public void setDBC14Mode(boolean enabled) { dbc14Mode = enabled; }\n    public boolean isDBC14Monitor() { return dbc14Monitor; }\n    public void setDBC14Monitor(boolean enabled) { dbc14Monitor = enabled; invalidate(); }\n\n    public boolean handleDBC14AnalogStick(Binding[] b, float x, float y) {\n        if (!dbc14Mode || profile == null || b.length != 4) return false;\n        boolean left = b[0] == Binding.GAMEPAD_LEFT_THUMB_UP && b[1] == Binding.GAMEPAD_LEFT_THUMB_RIGHT\n                && b[2] == Binding.GAMEPAD_LEFT_THUMB_DOWN && b[3] == Binding.GAMEPAD_LEFT_THUMB_LEFT;\n        boolean right = b[0] == Binding.GAMEPAD_RIGHT_THUMB_UP && b[1] == Binding.GAMEPAD_RIGHT_THUMB_RIGHT\n                && b[2] == Binding.GAMEPAD_RIGHT_THUMB_DOWN && b[3] == Binding.GAMEPAD_RIGHT_THUMB_LEFT;\n        if (!left && !right) return false;\n        float magnitude = (float)Math.hypot(x, y);\n        float strength = Math.max(0f, Math.min(1f, (magnitude - 0.08f) / 0.82f));\n        float factor = magnitude > 0f ? strength / magnitude : 0f;\n        GamepadState state = profile.getGamepadState();\n        if (left) { state.thumbLX = x * factor; state.thumbLY = y * factor; }\n        else { state.thumbRX = x * factor; state.thumbRY = y * factor; }\n        WinHandler handler = xServer != null ? xServer.getWinHandler() : null;\n        if (handler != null) handler.gamepadHandler.sendGamepadState(profile);\n        invalidate();\n        return true;\n    }\n\n    public void resetDBC14Gamepad() {\n        if (!dbc14Mode || profile == null || !profile.isVirtualGamepad()) return;\n        for (ControlElement element : profile.getElements()) element.cancelDBC14GamepadTouch();\n        profile.getGamepadState().copy(new GamepadState());\n        WinHandler handler = xServer != null ? xServer.getWinHandler() : null;\n        if (handler != null) handler.gamepadHandler.sendGamepadState(profile);\n        invalidate();\n    }\n\n    private void drawDBC14Monitor(Canvas canvas, int width) {\n        GamepadState s = profile.getGamepadState();\n        float size = Math.max(14f, width / 75f), center = width / 2f;\n        dbc14Paint.setColor(0xdd101c17);\n        canvas.drawRoundRect(center - width * 0.28f, size * 0.4f, center + width * 0.28f, size * 3.8f, size * 0.4f, size * 0.4f, dbc14Paint);\n        dbc14Paint.setColor(0xffb8f2c8);\n        dbc14Paint.setTextSize(size);\n        dbc14Paint.setTextAlign(Paint.Align.CENTER);\n        canvas.drawText(String.format(java.util.Locale.US, \"LS %+.2f %+.2f   RS %+.2f %+.2f\", s.thumbLX, s.thumbLY, s.thumbRX, s.thumbRY), center, size * 1.7f, dbc14Paint);\n        canvas.drawText(String.format(java.util.Locale.US, \"LT %.1f   RT %.1f   Buttons %04X   D-pad %d\", s.triggerL, s.triggerR, s.buttons & 0xffff, s.getPovHat()), center, size * 3.1f, dbc14Paint);\n    }")
+
+replace("app/src/main/java/com/winlator/widget/InputControlsView.java",
+    "            if (showTouchscreenControls) for (ControlElement element : elements) element.draw(canvas);",
+    "            if (showTouchscreenControls) for (ControlElement element : elements) element.draw(canvas);\n            if (dbc14Mode && dbc14Monitor && !editMode) drawDBC14Monitor(canvas, width);")
+
+replace("app/src/main/java/com/winlator/widget/InputControlsView.java",
+    "            boolean handled = false;\n\n            switch (actionMasked) {",
+    "            boolean handled = false;\n            if (dbc14Mode && profile.isVirtualGamepad() && actionMasked == MotionEvent.ACTION_CANCEL) {\n                resetDBC14Gamepad();\n                if (touchpadView != null) touchpadView.onTouchEvent(event);\n                return true;\n            }\n\n            switch (actionMasked) {")
+
+replace("app/src/main/java/com/winlator/widget/InputControlsView.java",
+    "            if (winHandler != null) winHandler.gamepadHandler.sendGamepadState(profile);",
+    "            if (winHandler != null) winHandler.gamepadHandler.sendGamepadState(profile);\n            if (dbc14Mode && dbc14Monitor) invalidate();")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java",
+    "                final boolean[] states = {deltaY <= -STICK_DEAD_ZONE, deltaX >= STICK_DEAD_ZONE, deltaY >= STICK_DEAD_ZONE, deltaX <= -STICK_DEAD_ZONE};",
+    "                if (inputControlsView.handleDBC14AnalogStick(bindings, deltaX, deltaY)) {\n                    Arrays.fill(this.states, true);\n                    return true;\n                }\n                final boolean[] states = {deltaY <= -STICK_DEAD_ZONE, deltaX >= STICK_DEAD_ZONE, deltaY >= STICK_DEAD_ZONE, deltaX <= -STICK_DEAD_ZONE};")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java",
+    "                for (byte i = 0; i < states.length; i++) {\n                    if (states[i]) inputControlsView.handleInputEvent(getBindingAt(i), false);",
+    "                if (type == Type.STICK && inputControlsView.handleDBC14AnalogStick(bindings, 0f, 0f)) Arrays.fill(states, false);\n                for (byte i = 0; i < states.length; i++) {\n                    if (states[i]) inputControlsView.handleInputEvent(getBindingAt(i), false);")
+
+replace("app/src/main/java/com/winlator/inputcontrols/ControlElement.java",
+    "    public boolean handleTouchUp(int pointerId, float x, float y) {",
+    "    public void cancelDBC14GamepadTouch() {\n        boolean gamepadOnly = true;\n        boolean hasGamepad = false;\n        for (Binding binding : bindings) {\n            hasGamepad |= binding.isGamepad();\n            gamepadOnly &= binding == Binding.NONE || binding.isGamepad();\n        }\n        if (!hasGamepad || !gamepadOnly) {\n            if (currentPointerId != -1 && type != Type.RADIAL_MENU) handleTouchUp(currentPointerId, 0f, 0f);\n            return;\n        }\n        currentPointerId = -1;\n        currentPosition = null;\n        touchTime = null;\n        Arrays.fill(states, false);\n        propertyFlags.unset(FLAG_PRESSED);\n        propertyFlags.unset(FLAG_SELECTED);\n    }\n\n    public boolean handleTouchUp(int pointerId, float x, float y) {")
+
+replace("app/src/main/java/com/winlator/winhandler/GamepadHandler.java",
+    "        boolean autoAssign = true;",
+    "        if (winHandler.activity.getIntent().getBooleanExtra(\"dbc14_mode\", false) && useVirtualGamepad) {\n            gamepadSlots[0] = profile;\n            return;\n        }\n        boolean autoAssign = true;")
+
+replace("app/src/main/java/com/winlator/winhandler/GamepadHandler.java",
+    "    public void sendGamepadState(final GamepadSlot gamepadSlot) {\n        if (!winHandler.initReceived || gamepadClients.isEmpty() || sendingState.get()) return;",
+    "    public void sendGamepadState(final GamepadSlot gamepadSlot) {\n        // Preserve fast flick deflection/release by snapshotting each touch event.\n        if (gamepadSlot instanceof ControlsProfile && winHandler.activity.getIntent().getBooleanExtra(\"dbc14_mode\", false)) {\n            if (!winHandler.initReceived || gamepadClients.isEmpty()) return;\n            final byte touchSlot = (byte)ArrayUtils.indexOf(gamepadSlots, gamepadSlot);\n            if (touchSlot == ArrayUtils.INDEX_NOT_FOUND) return;\n            final GamepadState snapshot = new GamepadState();\n            snapshot.copy(gamepadSlot.getGamepadState());\n            for (final int port : gamepadClients) {\n                winHandler.addAction(() -> {\n                    final ByteBuffer buffer = winHandler.sendData;\n                    buffer.rewind();\n                    buffer.put(RequestCodes.GET_GAMEPAD_STATE);\n                    buffer.put(touchSlot);\n                    writeStateToBuffer(buffer, snapshot);\n                    winHandler.sendPacket(port);\n                });\n            }\n            return;\n        }\n        if (!winHandler.initReceived || gamepadClients.isEmpty() || sendingState.get()) return;")
+
+replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
+    "    private void hideInputControls() {\n        inputControlsView.setShowTouchscreenControls(true);",
+    "    private void hideInputControls() {\n        inputControlsView.resetDBC14Gamepad();\n        inputControlsView.setShowTouchscreenControls(true);")
+
+replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
+    "        super.onWindowFocusChanged(hasFocus);\n\n        if (hasFocus) {",
+    "        super.onWindowFocusChanged(hasFocus);\n        if (!hasFocus && inputControlsView != null) inputControlsView.resetDBC14Gamepad();\n\n        if (hasFocus) {")
+
+replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
+    "    public void onPause() {\n        ForegroundService.onPauseSession(this);",
+    "    public void onPause() {\n        if (inputControlsView != null) inputControlsView.resetDBC14Gamepad();\n        ForegroundService.onPauseSession(this);")

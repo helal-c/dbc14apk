@@ -2,6 +2,16 @@
 
 Unofficial compatibility launcher for your legally installed PC copy of Don Bradman Cricket 14. It is not an official Big Ant mobile release or a native port. No copyrighted game executables, textures, roster saves, or game data are distributed here.
 
+## v0.8 – Mobile gameplay test
+- Dedicated absolute left/right analog sticks, phone-oriented layout and retained triggers, buttons and D-pad.
+- Existing four-direction trackpad profiles are migrated into a separate copy; old profiles and game saves are retained. Reset creates a fresh profile.
+- Touch axes are sent together with a radial dead zone; rapid deflection/release states are queued independently. Touch cancellation and focus loss neutralize the gamepad.
+- Touch mode reserves player 1. Disable the virtual controller before Play when using a Bluetooth/USB gamepad.
+- In-game Controller input monitor displays Android touch axes and trigger/button states, not confirmation of the PC game's response.
+- Smooth 540p and balanced 720p presets retain the selected graphics driver. Performance varies by device.
+- Acceptance: test Practice Nets batting (including simultaneous LT/RS), pace and spin bowling, running/fielding, multitouch, background/resume and physical controller mode. Compilation is not a gameplay test.
+- Keep a separate save backup. Existing debug signing limitations still apply.
+
 ## v0.6
 - Cricket-inspired original green/gold launcher and app icon.
 - Game, Display & Graphics, Controls, Game Update and Diagnostics tabs.
