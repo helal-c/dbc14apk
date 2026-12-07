@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Bound, private, same-UID X server process. No Termux or app_process for this test. */
 public final class DirectEmbeddedService extends Service {
-    static final int START=1,READY=2,ERROR=3,REPORT=4;
+    static final int START=1,READY=2,ERROR=3,REPORT=4,PAIR=5,PLAYING=6,FINISHED=7;
     static final String KEY_BINDER="server",KEY_TEXT="text";
     private final Handler main=new Handler(Looper.getMainLooper());
     private Messenger client;
@@ -21,12 +21,17 @@ public final class DirectEmbeddedService extends Service {
     private volatile boolean closing;
     private IBinder server;
     private File session;
+    private volatile DirectNativeGame nativeGame;
+    private boolean play;
+    private int renderWidth,renderHeight;
     private final Messenger channel=new Messenger(new Handler(Looper.getMainLooper(),m->{
         if(m.what!=START||m.replyTo==null||closing)return true;
         client=m.replyTo;
         if(server!=null){reply(READY,"Embedded server ready",server);return true;}
         if(started)return true;
         started=true;
+        play=m.getData().getBoolean("play",false);
+        renderWidth=m.getData().getInt("width",1280);renderHeight=m.getData().getInt("height",720);
         new Thread(this::prepare,"direct-embedded-prepare").start();
         return true;
     }));
@@ -39,6 +44,12 @@ public final class DirectEmbeddedService extends Service {
         m.setData(b);
         try{client.send(m);}catch(RemoteException ignored){}
     }
+    private void report(String text){main.post(()->reply(REPORT,text,null));}
+    private void pair(int port,String token){main.post(()->{
+        if(closing||client==null)return;
+        Message m=Message.obtain(null,PAIR);Bundle b=new Bundle();b.putInt("port",port);b.putString("token",token);m.setData(b);
+        try{client.send(m);}catch(RemoteException ignored){}
+    });}
     private static void field(DataOutputStream out,byte[] b)throws IOException{out.writeShort(b.length);out.write(b);}
     private static void authority(File path,byte[] cookie)throws Exception{
         try(DataOutputStream out=new DataOutputStream(new FileOutputStream(path))){
@@ -79,7 +90,13 @@ public final class DirectEmbeddedService extends Service {
             session=File.createTempFile("s-",".tmp",base);
             if(!session.delete()||!session.mkdir())throw new IOException("Cannot create private session directory");
             Os.chmod(session.getAbsolutePath(),0700);
-            File tmp=new File(session,"tmp");if(!tmp.mkdir())throw new IOException("Cannot create private TMPDIR");
+            if(play){
+                if(renderWidth<320||renderWidth>3840||renderHeight<320||renderHeight>1080||renderWidth<renderHeight)throw new IOException("Invalid game resolution");
+                nativeGame=new DirectNativeGame(this,this::report);
+                if(closing){nativeGame.close();return;}
+            }
+            File tmp=play?nativeGame.tmp:new File(session,"tmp");
+            if(!tmp.isDirectory()&&!tmp.mkdir())throw new IOException("Cannot create private TMPDIR");
             File xkb=new File(session,"xkb");unpackKeyboard(xkb);
             byte[] cookie=new byte[16];new SecureRandom().nextBytes(cookie);
             File auth=new File(session,"Xauthority");authority(auth,cookie);
@@ -100,8 +117,12 @@ public final class DirectEmbeddedService extends Service {
                         if(closing)return;
                         boolean first=server==null;server=binder;reply(READY,"Embedded X11 connected",binder);
                         if(first)new Thread(()->{
-                            try{DirectX11Probe.run(socket,cookie,report->main.post(()->reply(REPORT,report,null)));}
-                            catch(Exception e){main.post(()->reply(ERROR,"X11 render probe: "+e.getMessage(),null));}
+                            try{
+                                if(play){
+                                    int code=nativeGame.run(session,auth,socket,cookie,renderWidth,renderHeight,this::report,this::pair,()->main.post(()->reply(PLAYING,"Game process started",null)));
+                                    main.post(()->reply(FINISHED,"Game process exited: "+code+"; log: "+nativeGame.log.getName(),null));
+                                }else DirectX11Probe.run(socket,cookie,this::report);
+                            }catch(Exception e){main.post(()->reply(ERROR,(play?"Game startup: ":"X11 render probe: ")+e.getMessage(),null));}
                         },"direct-x11-render-probe").start();
                     });
                 }catch(Exception|LinkageError e){reply(ERROR,"Embedded X11 startup: "+e.getMessage(),null);}
@@ -112,7 +133,11 @@ public final class DirectEmbeddedService extends Service {
         closing=true;
         // Xlorie has process-lifetime globals; terminate only this non-exported
         // :direct_engine process, never the UI or another installed app.
-        main.post(()->android.os.Process.killProcess(android.os.Process.myPid()));
+        new Thread(()->{
+            DirectNativeGame g=nativeGame;
+            if(g!=null)try{g.close();}catch(Exception ignored){}
+            android.os.Process.killProcess(android.os.Process.myPid());
+        },"direct-embedded-stop").start();
         return false;
     }
     @Override public void onDestroy(){closing=true;super.onDestroy();}

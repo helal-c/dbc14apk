@@ -13,7 +13,7 @@ def once(path,old,new):
 def patch(root):
     root=Path(root)
     java=root/"lorie/src/main/java/com/termux/x11"
-    for name in ("DirectEmbeddedService.java","DirectX11Probe.java","DirectEmbeddedTest.java"):
+    for name in ("DirectEmbeddedService.java","DirectX11Probe.java","DirectEmbeddedTest.java","DirectNativeGame.java"):
         shutil.copy2(BASE/"android/com/termux/x11"/name,java/name)
     cmd=java/"CmdEntryPoint.java"
     once(cmd,"    private boolean broadcastPending;",'''    private boolean broadcastPending;
@@ -45,17 +45,26 @@ def patch(root):
     // Even in the case if it will fail for some reason everything will work fine''')
     once(native,".s_addr = INADDR_ANY } };",".s_addr = htonl(INADDR_LOOPBACK) } };")
     activity=java/"MainActivity.java"
-    once(activity,"    FrameLayout frm;","    FrameLayout frm;\n    private DirectEmbeddedTest directEmbedded;")
+    once(activity,"    FrameLayout frm;","    FrameLayout frm;\n    private DirectEmbeddedTest directEmbedded;\n    void directPair(int port,String token){if(dbc14Pad!=null)dbc14Pad.setLocalSession(port,token);}\n    void directUnpair(){if(dbc14Pad!=null)dbc14Pad.endLocalSession();}")
     once(activity,"        frm = findViewById(R.id.frame);",'''        frm = findViewById(R.id.frame);
         directEmbedded = new DirectEmbeddedTest(this, frm);
         android.widget.Button embeddedTest = new android.widget.Button(this);
         embeddedTest.setText("Embedded display self-test");
         embeddedTest.setOnClickListener(v -> directEmbedded.start());
-        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(embeddedTest);''')
+        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(embeddedTest);
+        android.widget.Button directImport = new android.widget.Button(this);
+        directImport.setText("Import legal game ZIP");
+        directImport.setOnClickListener(v -> {if(!directEmbedded.active()&&!getLorieView().connected())startActivity(new Intent(this,com.dbc14.direct.DirectGameImportActivity.class));});
+        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(directImport);
+        android.widget.Button directPlay = new android.widget.Button(this);
+        directPlay.setText(com.dbc14.direct.DirectRuntimeAssets.available(this)?"PLAY CRICKET":"PLAY (native runtime pending)");
+        directPlay.setOnClickListener(v -> directEmbedded.play());
+        ((android.widget.LinearLayout)findViewById(R.id.stub)).addView(directPlay);''')
     once(activity,"    protected void onDestroy() {","    protected void onDestroy() {\n        if (directEmbedded != null) directEmbedded.stop();")
     once(activity,"            boolean sent = getLorieView().requestConnection();","            if (directEmbedded == null || !directEmbedded.active()) getLorieView().requestConnection();")
     manifest=root/"lorie/src/main/AndroidManifest.xml"
-    once(manifest,'        <service android:name=".utils.KeyInterceptor"','''        <service android:name=".DirectEmbeddedService" android:process=":direct_engine" android:exported="false" />
+    once(manifest,'        <service android:name=".utils.KeyInterceptor"','''        <activity android:name="com.dbc14.direct.DirectGameImportActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <service android:name=".DirectEmbeddedService" android:process=":direct_engine" android:exported="false" />
         <service android:name=".utils.KeyInterceptor"''')
     print("Embedded display service, private authenticated X11 probe and UI patched.")
 

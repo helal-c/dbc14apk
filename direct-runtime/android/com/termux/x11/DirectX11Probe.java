@@ -29,6 +29,12 @@ final class DirectX11Probe {
         throw new IOException("No X11 reply");
     }
     static void run(File socket,byte[] cookie,Consumer<String> report)throws Exception{
+        runInternal(socket,cookie,report,0,0);
+    }
+    static void awaitSize(File socket,byte[] cookie,int width,int height)throws Exception{
+        runInternal(socket,cookie,s->{},width,height);
+    }
+    private static void runInternal(File socket,byte[] cookie,Consumer<String> report,int expectedW,int expectedH)throws Exception{
         LocalSocket sock=null;
         long until=SystemClock.elapsedRealtime()+15000;
         while(SystemClock.elapsedRealtime()<until){
@@ -52,6 +58,15 @@ final class DirectX11Probe {
             int rootAt=32+((u16(b,16)+3)&~3)+(b.get(21)&255)*8;
             if(rootAt+40>n||(b.get(20)&255)==0)throw new IOException("No X11 screen");
             int root=b.getInt(rootAt),base=b.getInt(4),mask=b.getInt(8),white=b.getInt(rootAt+8),black=b.getInt(rootAt+12);
+            if(expectedW>0){
+                long end=SystemClock.elapsedRealtime()+20000;
+                while(SystemClock.elapsedRealtime()<end){
+                    write(out,request(14,0,2).putInt(root));ByteBuffer geom=response(in);
+                    if(u16(geom,16)==expectedW&&u16(geom,18)==expectedH)return;
+                    Thread.sleep(300);
+                }
+                throw new IOException("Display did not reach expected game resolution "+expectedW+"x"+expectedH);
+            }
             int gc=base|Integer.lowestOneBit(mask);
             if(gc==base)throw new IOException("No X11 resource IDs");
             write(out,request(55,0,5).putInt(gc).putInt(root).putInt(4).putInt(white)); // CreateGC foreground

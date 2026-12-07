@@ -40,6 +40,9 @@ def patch(root, release=False, version_code=1001):
     # Termux signature, which would require a different trust relationship.
     replace_once(app, '        targetSdkVersion 34\n        versionCode '+str(version_code),
                  '        targetSdkVersion 34\n        ndk { abiFilters "arm64-v8a" }\n        versionCode '+str(version_code))
+    # Install native executable files via PackageManager rather than exec from writable app data.
+    replace_once(app, '    compileOptions.sourceCompatibility JavaVersion.VERSION_1_9',
+                 '    packagingOptions.jniLibs.useLegacyPackaging = true\n    packagingOptions.jniLibs.keepDebugSymbols += ["**/libdbc14_*.so"]\n    compileOptions.sourceCompatibility JavaVersion.VERSION_1_9'.replace('\\n','\n'))
     library = root / "lorie/build.gradle"
     replace_once(library, '        targetSdkVersion 34\n        buildConfigField',
                  '        targetSdkVersion 34\n        ndk { abiFilters "arm64-v8a" }\n        buildConfigField')
@@ -124,7 +127,7 @@ def patch(root, release=False, version_code=1001):
     resource.write_text('<?xml version="1.0" encoding="utf-8"?><paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="verified_update" path="direct-update/"/></paths>',encoding="utf-8")
     import shutil
     java=root/"lorie/src/main/java/com/dbc14/direct"
-    for name in ("DirectUpdateActivity.java","DirectUpdateProvider.java"):
+    for name in ("DirectUpdateActivity.java","DirectUpdateProvider.java","DirectRuntimeAssets.java","DirectGameFiles.java","DirectGameImportActivity.java"):
         shutil.copy2(Path(__file__).resolve().parent/"android/com/dbc14/direct"/name,java/name)
     from patch_embedded import patch as patch_embedded
     patch_embedded(root)

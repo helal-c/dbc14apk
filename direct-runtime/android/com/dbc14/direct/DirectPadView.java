@@ -179,6 +179,12 @@ public final class DirectPadView extends View {
             invalidate();
           }).show();
     }
+    public void setLocalSession(int localPort,String token){
+        if(localPort<1024||localPort>65535)throw new IllegalArgumentException("Invalid local port");
+        byte[] newKey=PadPacket.token(token);clear();send();
+        key=newKey;port=localPort;sequence=new java.security.SecureRandom().nextInt();paired=true;visible=true;mode=PadModes.Mode.MENU;send();invalidate();
+    }
+    public void endLocalSession(){clear();send();paired=false;key=null;mode=PadModes.Mode.MENU;invalidate();}
     private void pair(){
         EditText field=new EditText(getContext());field.setSingleLine(true);
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -190,8 +196,7 @@ public final class DirectPadView extends View {
                 String[] code=field.getText().toString().trim().split(":",-1);
                 if(code.length!=2)throw new IllegalArgumentException();
                 int p=Integer.parseInt(code[0]);if(p<1024||p>65535)throw new IllegalArgumentException();
-                byte[] newKey=PadPacket.token(code[1]);clear();send();
-                key=newKey;port=p;sequence=new java.security.SecureRandom().nextInt();paired=true;visible=true;mode=PadModes.Mode.MENU;send();invalidate();
+                setLocalSession(p,code[1]);
             }catch(IllegalArgumentException e){new AlertDialog.Builder(getContext()).setMessage("Invalid pairing code. Use the launcher code exactly.").setPositiveButton("OK",null).show();}
           }).show();
     }
