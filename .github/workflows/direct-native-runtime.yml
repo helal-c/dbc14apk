@@ -10,6 +10,10 @@ on:
         description: 'Compile the permanent-ID native prefix and build with owner signing secrets'
         type: boolean
         default: false
+      release_version_code:
+        description: 'Increasing permanent APK versionCode; required for stable_id'
+        type: number
+        default: 0
 permissions:
   contents: read
   actions: read
@@ -23,6 +27,14 @@ jobs:
     env:
       DIRECT_APP_ID: ${{ inputs.stable_id && 'com.dbc14.xtremexbd' || 'com.dbc14.xtremexbd.dev' }}
     steps:
+      - name: Check permanent build inputs before expensive native compilation
+        if: inputs.stable_id
+        env:
+          RELEASE_CODE: ${{ inputs.release_version_code }}
+          KEY_CONFIGURED: ${{ secrets.DBC14_DIRECT_KEYSTORE_B64 != '' && secrets.DBC14_DIRECT_KEY_PASSWORD != '' && secrets.DBC14_DIRECT_CERT_SHA256 != '' }}
+        run: |
+          test "$KEY_CONFIGURED" = true || { echo 'Permanent signing secrets are not configured'; exit 1; }
+          [[ "$RELEASE_CODE" =~ ^[0-9]+$ ]] && (( RELEASE_CODE > 1000 && RELEASE_CODE <= 2100000000 ))
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -88,5 +100,6 @@ jobs:
     uses: ./.github/workflows/direct-host.yml
     with:
       stable_id: ${{ inputs.stable_id || false }}
+      release_version_code: ${{ inputs.release_version_code || 0 }}
       same_run_payload: true
     secrets: inherit

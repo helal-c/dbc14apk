@@ -20,6 +20,10 @@ on:
         description: 'Use permanent app ID and owner-provided signing secrets (developer host only)'
         type: boolean
         default: false
+      release_version_code:
+        description: 'Required increasing versionCode for permanent-ID builds'
+        type: number
+        default: 0
       native_run_id:
         description: 'Successful Direct native payload Actions run ID (leave empty for host-only tests)'
         type: string
@@ -29,6 +33,9 @@ on:
       stable_id:
         type: boolean
         default: false
+      release_version_code:
+        type: number
+        default: 0
       native_run_id:
         type: string
         default: ''
@@ -67,11 +74,17 @@ jobs:
       - name: Apply Direct Host source integration
         env:
           STABLE_ID: ${{ inputs.stable_id }}
+          RELEASE_CODE: ${{ inputs.release_version_code }}
         run: |
           python -m py_compile direct-runtime/patch_host.py direct-runtime/host_session.py direct-runtime/display_config.py
           args=()
-          if [ "$STABLE_ID" = true ]; then args+=(--release-id); fi
-          python direct-runtime/patch_host.py direct-x11 --version-code "$((1000+GITHUB_RUN_NUMBER))" "${args[@]}"
+          version="$((1000+GITHUB_RUN_NUMBER))"
+          if [ "$STABLE_ID" = true ]; then
+            [[ "$RELEASE_CODE" =~ ^[0-9]+$ ]] && (( RELEASE_CODE > 1000 && RELEASE_CODE <= 2100000000 )) || { echo 'Permanent builds require a deliberately increasing release versionCode'; exit 1; }
+            version="$RELEASE_CODE"
+            args+=(--release-id)
+          fi
+          python direct-runtime/patch_host.py direct-x11 --version-code "$version" "${args[@]}"
           python direct-runtime/package_keyboard.py /usr/share/X11/xkb direct-x11/lorie/src/main/assets/direct/keyboard-data.zip
           cp /usr/share/doc/xkb-data/copyright direct-x11/lorie/src/main/assets/direct/keyboard-LICENSE.txt
           dpkg-query -W xkb-data > direct-x11/lorie/src/main/assets/direct/keyboard-VERSION.txt

@@ -145,6 +145,28 @@ final class DirectNativeGame implements Closeable {
             return destination;
         }finally{tmp.delete();}
     }
+    private File graphicsDllDirectory()throws IOException{
+        File dir=new File(profile,"drive_c/windows/"+(game.arch.equals("x86")?"syswow64":"system32"));
+        if(!dir.isDirectory()||!dir.getCanonicalPath().startsWith(profile.getCanonicalPath()+"/"))
+            throw new IOException("Private graphics DLL directory unavailable");
+        return dir;
+    }
+    private static boolean pathExists(File f)throws IOException{
+        try{android.system.Os.lstat(f.getAbsolutePath());return true;}
+        catch(android.system.ErrnoException e){if(e.errno==android.system.OsConstants.ENOENT)return false;throw new IOException(e);}
+    }
+    private void restoreGraphics()throws IOException{
+        // A previous process may have been killed by Android. Restore the original
+        // built-in DLL/link, even when its old target is no longer present.
+        File dir=new File(profile,"drive_c/windows/"+(game.arch.equals("x86")?"syswow64":"system32"));
+        if(!dir.isDirectory())return;
+        dir=graphicsDllDirectory();
+        File backup=new File(dir,"d3d9.direct-original.dll"),active=new File(dir,"d3d9.dll");
+        if(pathExists(backup)){
+            try{android.system.Os.rename(backup.getAbsolutePath(),active.getAbsolutePath());}
+            catch(android.system.ErrnoException e){throw new IOException("Cannot restore original D3D9 DLL",e);}
+        }
+    }
     private boolean verifyDxvk(File wine,File server,File session,Consumer<String> report)throws Exception{
         if(!context.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION,0x00401000)){
             report.accept("Vulkan 1.1 feature unavailable; using WineD3D.");
@@ -154,12 +176,11 @@ final class DirectNativeGame implements Closeable {
         if(originals!=null)for(File f:originals)if(f.getName().equalsIgnoreCase("d3d9.dll")){
             report.accept("Game-local D3D9 DLL detected; using unchanged WineD3D settings.");return false;
         }
-        File dir=new File(profile,"drive_c/windows/"+(game.arch.equals("x86")?"syswow64":"system32"));
-        File dxvk=new File(dir,"d3d9.dll");
-        if(!dir.isDirectory()||!dir.getCanonicalPath().startsWith(profile.getCanonicalPath()+"/"))throw new IOException("Private graphics DLL directory unavailable");
-        File original=new File(dir,"d3d9.direct-original.dll");
-        // Keep an original Wine DLL backup; if it is a symlink, preserve the link itself.
-        if(!original.exists()&&dxvk.exists()&&!dxvk.renameTo(original))throw new IOException("Cannot protect original D3D9 DLL");
+        File dir=graphicsDllDirectory();
+        File dxvk=new File(dir,"d3d9.dll"),original=new File(dir,"d3d9.direct-original.dll");
+        restoreGraphics();
+        if(!pathExists(dxvk)){report.accept("Original Wine D3D9 DLL unavailable; skipping DXVK.");return false;}
+        if(!dxvk.renameTo(original))throw new IOException("Cannot protect original D3D9 DLL");
         boolean success=false;
         File gfx=DirectRuntimeAssets.directory(new File(session,"graphics"));
         try{
@@ -188,8 +209,7 @@ final class DirectNativeGame implements Closeable {
             return false;
         }finally{
             if(!success){
-                if(dxvk.exists()&&!dxvk.delete())throw new IOException("Cannot remove failed graphics DLL");
-                if(original.exists()&&!original.renameTo(dxvk))throw new IOException("Cannot restore original D3D9 DLL");
+                restoreGraphics();
                 for(String key:new ArrayList<>(env.keySet()))if(key.startsWith("DXVK_"))env.remove(key);
                 env.put("WINEDLLOVERRIDES","d3d9=b;winemenubuilder.exe=d;mscoree,mshtml=d");
             }
@@ -218,6 +238,7 @@ final class DirectNativeGame implements Closeable {
             checked(server,60000,"-w");
         }
         if(!new File(profile,"system.reg").isFile())throw new IOException("Wine profile initialization failed");
+        restoreGraphics();
         config(width,height);
         boolean dxvk=requestDxvk&&verifyDxvk(wine,server,session,report);
         installPad();
@@ -241,11 +262,18 @@ final class DirectNativeGame implements Closeable {
         Process active,pulse;
         synchronized(this){if(closed)return;closed=true;stopped=true;active=current;pulse=audio;}
         if(active!=null)active.destroy();
-        if(wineStarted){
-            try{Process kill=builder(binary("opt/hangover-wine/bin/wineserver"),"-k").start();waitUntil(kill,8000);}
-            catch(Exception ignored){}
+        try{
+            boolean safeToRestore=!wineStarted;
+            if(wineStarted){
+                try{Process kill=builder(binary("opt/hangover-wine/bin/wineserver"),"-k").start();waitUntil(kill,8000);
+                    Process wait=builder(binary("opt/hangover-wine/bin/wineserver"),"-w").start();
+                    safeToRestore=waitUntil(wait,8000)==0;}
+                catch(Exception ignored){}
+            }
+            if(safeToRestore)restoreGraphics();
+        }finally{
+            if(pulse!=null)pulse.destroy();
+            lock.close();
         }
-        if(pulse!=null)pulse.destroy();
-        lock.close();
     }
 }
