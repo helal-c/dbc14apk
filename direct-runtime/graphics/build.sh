@@ -10,6 +10,16 @@ git init "$tmp/dxvk"
 git -C "$tmp/dxvk" fetch --depth 1 https://github.com/doitsujin/dxvk.git e4fd5e9e8d335e8a2c0814829207cbd421f7e40e
 git -C "$tmp/dxvk" checkout FETCH_HEAD
 test "$(git -C "$tmp/dxvk" rev-parse HEAD)" = e4fd5e9e8d335e8a2c0814829207cbd421f7e40e
+# GCC 13+ no longer supplies fixed-width integer declarations transitively.
+# Apply the small, reviewable compatibility patch to this pinned upstream revision.
+python3 - "$tmp/dxvk/src/util/util_bit.h" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]);s=p.read_text();anchor='#include <cstring>'
+assert s.count(anchor)==1 and '#include <cstdint>' not in s
+p.write_text(s.replace(anchor,'#include <cstdint>\n'+anchor))
+PY
+git -C "$tmp/dxvk" diff > "$out/DXVK-compatibility.patch"
 # Use the POSIX MinGW thread implementation required by DXVK.
 for pair in "32:x86:i686-w64-mingw32" "64:x64:x86_64-w64-mingw32"; do
   IFS=: read -r bits arch cc <<< "$pair"
