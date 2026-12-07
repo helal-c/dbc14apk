@@ -105,7 +105,7 @@ public class DBC14HomeFragment extends Fragment {
         TextView heading=label("DON BRADMAN",23,PRIMARY,true);
         heading.setTypeface(Typeface.SERIF,Typeface.BOLD);text.addView(heading);
         TextView cricket=label("C R I C K E T   1 4",16,Color.rgb(200,220,136),true);text.addView(cricket);
-        text.addView(label("ANDROID COMMUNITY EDITION · v0.6",10,MUTED,false));
+        text.addView(label("ANDROID COMMUNITY EDITION · v0.6.1",10,MUTED,false));
         header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         root.addView(header);
         add(root,button("▶  Play",true,v->activity.playDBC14()),8);
@@ -189,7 +189,7 @@ public class DBC14HomeFragment extends Fragment {
     }
     private String report(){
         File f=gameFolder(activity);
-        return "DBC14 v0.6\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+        return "DBC14 v0.6.1\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +"Device: "+Build.MANUFACTURER+" "+Build.MODEL+"\n"
             +"Runtime: "+(RootFS.find(activity).isValid()?"Installed":"Not installed")+"\n"
             +"Game folder: "+f.getAbsolutePath()+"\n"
@@ -218,6 +218,23 @@ public class DBC14HomeFragment extends Fragment {
         c.addView(label("Last action: "+prefs(activity).getString("patch_result","No patch installed through this launcher"),13,PRIMARY,false));
         add(c,button("Import roster & graphics ZIP...",true,v->choose(PATCH_ZIP)),8);
         add(c,button("Import PMD000.SAV...",false,v->choose(PATCH_SAVE)),8);
+        LinearLayout sources=card("2026 COMMUNITY PATCH SOURCES");
+        sources.addView(label("Research checked 7 Dec 2026. External community releases are not installed or verified by this app. Obtain only the mod/profile files you are authorized to use; do not run unknown EXE files.",13,MUTED,false));
+        sources.addView(label("International roster • 19 May 2026",15,PRIMARY,true));
+        sources.addView(label("Sami Gaming 786: updated roster, India kits and graphics claimed in the tutorial. Archive not verified.",12,MUTED,false));
+        add(sources,button("View roster tutorial",false,v->openPatchSource("https://www.youtube.com/watch?v=uhQjFTT71jU")),4);
+        sources.addView(label("IPL 2026 • 18 April 2026",15,PRIMARY,true));
+        sources.addView(label("QtxPalash shows a DBC14 IPL 2026 mod. Obtain the original patch from its creator.",12,MUTED,false));
+        add(sources,button("View IPL update",false,v->openPatchSource("https://www.youtube.com/watch?v=AmpcdhIIUJM")),4);
+        sources.addView(label("IPL 2026 archive lead",15,PRIMARY,true));
+        sources.addView(label("A community channel lists a 143.1 MB RAR. Contents and permission to redistribute are unverified. Extract RAR externally and ZIP the actual profile/textures for import.",12,MUTED,false));
+        add(sources,button("View community source",false,v->openPatchSource("https://t.me/s/RoshanBeheraOffcial")),4);
+        sources.addView(label("PSL 11 • 12 March 2026",15,PRIMARY,true));
+        sources.addView(label("Preview of kits and squads. The creator said it was still in preparation, so this is not a confirmed released patch.",12,MUTED,false));
+        add(sources,button("View PSL preview",false,v->openPatchSource("https://www.youtube.com/watch?v=QympMtztGsM")),4);
+        sources.addView(label("BPL and other competitions",15,PRIMARY,true));
+        sources.addView(label("No verified 2026/27 BPL, World Cup or complete multi-league profile was located. PlanetCricket has a PC-specific mod section; some downloads require Steam ownership verification.",12,MUTED,false));
+        add(sources,button("Browse DBC14 mod forum",false,v->openPatchSource("https://www.planetcricket.org/forums/forums/don-bradman-cricket-14-downloads.292/")),4);
         LinearLayout b=card("BACKUP & RESTORE");
         b.addView(label("Existing files are backed up before installation. Restore rolls back the most recent patch for the selected game environment. Profile replacement may reset teams, progress and player changes; use only while the game is closed.",13,MUTED,false));
         add(b,button("Restore latest patch backup",false,v->new AlertDialog.Builder(activity).setTitle("Restore patch backup")
@@ -225,6 +242,10 @@ public class DBC14HomeFragment extends Fragment {
             .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->runPatch(null,false,true)).show()),8);
         LinearLayout info=card("PATCH FORMAT");
         info.addView(label("Supported: PMD000.SAV, textures/*.dds, .png, .tga, .bmp. ZIP may include the Documents/My Games/Don Bradman Cricket 14 folder structure. Executables and DLL files are ignored. Some mods require a newer official PC game update.",13,MUTED,false));
+    }
+    private void openPatchSource(String url){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+        catch(android.content.ActivityNotFoundException e){AppUtils.showToast(activity,"No browser available.");}
     }
     private void confirmPatch(int request,Uri uri){
         new AlertDialog.Builder(activity).setTitle("Install DBC14 community patch")
