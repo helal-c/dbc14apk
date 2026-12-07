@@ -1,6 +1,6 @@
 # DBC14 Direct — experimental independent runtime
 
-**Phase 2 / source prototype, not a standalone Android APK or a verified playable port.**
+**Phase 3 / Android host integration prototype, not a standalone game APK or a verified playable port.**
 This branch preserves the working v1.2 Android app and adds a separate runtime under this directory. It does not compile, depend on, copy or launch Winlator. No proprietary game files, activation bypasses, or modifications to the installed game are included. You supply your own legitimate PC copy and any official client/account required by that copy.
 
 ## Why Hangover first?
@@ -84,3 +84,19 @@ Use an isolated game copy and the matching CI DLL with its SHA256SUMS.txt:
 Enter the displayed pairing code at PAIR in the patched X11 host, return to the terminal and press Enter, then switch back. Test both sticks, triggers, and trigger+RS. Inspect the probe log before trying run. Use x64 DLL/probe if inspect reports x64; keep the same renderer/emulator options as setup. The game executable and main APK are not patched.
 
 Only XInput 1.3, player 1, polled state. No DirectInput, headset audio, guest rumble or keystroke queue; undocumented ordinals are not exported. Use only in the isolated offline DBC14 experiment, never other games, protected multiplayer software or the original Windows installation. Game compatibility and latency are not yet established on Android. No performance claim until measured.
+
+
+## Phase 3 — independent Android display host
+
+The v1.2 Winlator-based APK is frozen as the user benchmark; development is only on direct-runtime. The new host uses the pinned GPL Termux:X11 display engine, original DirectPadView controller and a separate application ID, com.dbc14.direct.host. The build is ARM64 only. The companion package and commands are separately named dbc14-x11-host, dbc14-x11 and dbc14-x11-preference, with their loader under libexec/dbc14-x11; they are not supposed to overwrite regular Termux:X11. The launcher checks the exact APK certificate SHA-256 at runtime, explicitly (not a disabled Java assertion). The CI key is temporary per run; always use APK and companion from the SAME run. This is a developer artifact, not a public upgrade/release. A dedicated stable release key and proper distribution procedure remain necessary.
+
+The integration workflow clones the exact pinned X11 source/submodules, patches the display host, builds the native X server plus matching shell loader/companion, checks APK identity and native ARM64 library, and packages checksums, upstream source reference, corresponding source and license. The display source remains GPL, including modifications. No Winlator files, proprietary DBC14 files or activation bypasses are included.
+
+Device-side developer testing: use a separate legal game directory. Install the matching host and companion only after source/build verification, and retain your current game APK. Install trusted Termux Hangover dependencies and xkeyboard-config. Do not run other X11 sessions during initial testing. The Python coordinator opens display :14 locally, waits for xdpyinfo, opens the independent host, then starts setup/run/probe using the existing isolated Wine prefix; it stops only the X11 process it created. Pairing is still manual, and the two-package test architecture is not the final user-facing design.
+
+    python host_session.py setup --game /path/to/game
+    python host_session.py run --game /path/to/game --profile smooth
+
+For the controller test, pass --touch and the matching Phase 2 input bridge DLL and SHA-256 to setup; run probe with the matching probe EXE. Do not assume the shim supports all game APIs. See Phase 2 instructions.
+
+Acceptance before a unified APK: boot on a real Android device, X11 render, confirm Hangover runs the game, verify DXVK hardware driver, test touch and saves, then integrate runtime payload and Android process lifecycle under one app identity. A unified runtime installer requires careful Android executable-storage/linker handling, licensing, and signed runtime manifests. There is no verified FPS gain yet.
