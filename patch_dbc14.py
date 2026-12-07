@@ -12,8 +12,8 @@ replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERF
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 37")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.6-dbc14"')
+replace("app/build.gradle", "versionCode 33", "versionCode 38")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.6.1-dbc14"')
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">Don Bradman Cricket 14</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
