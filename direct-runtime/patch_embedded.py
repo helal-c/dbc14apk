@@ -30,6 +30,11 @@ def patch(root):
             handler.post(() -> directEmbeddedReady.accept(asBinder()));
             return;
         }''')
+    once(cmd,'''        if (!connected())
+            sendBroadcast(intent);''','''        if (!connected()) {
+            if (directEmbeddedReady != null) sendBroadcast();
+            else sendBroadcast(intent);
+        }''')
     native=root/"lorie/src/main/cpp/lorie/cmdentrypoint.cpp"
     once(native,"    // Even in the case if it will fail for some reason everything will work fine",'''    // Embedded mode uses a private Android Binder service, not a TCP knock listener.
     if (getenv("DBC14_EMBEDDED_X11") && !strcmp(getenv("DBC14_EMBEDDED_X11"), "1")) {
