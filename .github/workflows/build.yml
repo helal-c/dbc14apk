@@ -18,14 +18,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Fetch pinned upstream source
         run: |
           git clone https://github.com/brunodev85/winlator-app.git upstream
           git -C upstream checkout f8a211ce7fd776de9a2642b45d166016876eaa86
           git -C upstream submodule update --init --recursive
       - name: Install Android build tools
-        run: sdkmanager "platforms;android-35" "build-tools;34.0.0" "ndk;24.0.8215888" "cmake;3.22.1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --version
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;34.0.0" "ndk;24.0.8215888" "cmake;3.22.1"
       - name: Apply DBC14 changes
         working-directory: upstream
         run: python3 ../patch_dbc14.py
