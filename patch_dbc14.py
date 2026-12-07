@@ -8,13 +8,12 @@ def replace(path, old, new):
     p.write_text(s.replace(old, new), encoding="utf-8")
 
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">Winlator</string>', '<string name="app_name">DBC14 Compatibility Test</string>')
-replace("app/src/main/java/com/winlator/container/Container.java", 'DEFAULT_SCREEN_SIZE = "1280x720"', 'DEFAULT_SCREEN_SIZE = "960x540"')
 replace("app/src/main/java/com/winlator/box64/Box64Preset.java", 'DEFAULT = PERFORMANCE', 'DEFAULT = STABILITY')
 
 # Preserve upstream package and native storage paths for compatibility.
 # Debug APKs may have different signing certificates across CI runners.
-replace("app/build.gradle", "versionCode 33", "versionCode 35")
-replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.5-dbc14"')
+replace("app/build.gradle", "versionCode 33", "versionCode 36")
+replace("app/build.gradle", 'versionName "11.2"', 'versionName "0.5.1-dbc14"')
 replace("app/src/main/res/values/strings.xml", '<string name="app_name">DBC14 Compatibility Test</string>', '<string name="app_name">DBC14 Cricket</string>')
 
 p = Path("app/src/main/java/com/winlator/MainActivity.java")
@@ -75,7 +74,7 @@ method = r'''
         try {
             org.json.JSONObject data = new org.json.JSONObject();
             data.put("name", "DBC14");
-            data.put("screenSize", "960x540");
+            data.put("screenSize", "1280x720");
             data.put("graphicsDriver", com.winlator.container.GraphicsDrivers.getDefaultDriver(this));
             data.put("dxwrapper", com.winlator.container.Container.DEFAULT_DXWRAPPER);
             data.put("audioDriver", com.winlator.container.Container.DEFAULT_AUDIO_DRIVER);
@@ -104,7 +103,7 @@ method = r'''
 
     private void launchDBC14(com.winlator.container.Container selected, java.io.File exe) {
         android.content.SharedPreferences config = DBC14HomeFragment.prefs(this);
-        String resolution = config.getString("resolution", "");
+        String resolution = DBC14DisplayFix.resolution(config.getString("resolution", ""));
         String preset = config.getString("preset", "");
         String vulkan = config.getString("vulkan", "");
         boolean changed = false;
@@ -125,11 +124,21 @@ method = r'''
             }
         }
         if (changed) selected.saveData();
+        if (config.getBoolean("sync_resolution", true)) {
+            try {
+                String result = DBC14DisplayFix.apply(selected, resolution);
+                config.edit().putString("display_result", result).apply();
+            } catch (java.io.IOException | RuntimeException e) {
+                config.edit().putString("display_result", "Config sync failed: " + e.getMessage()).apply();
+                AppUtils.showToast(this, "Game resolution sync failed. See Diagnostics.");
+            }
+        } else config.edit().putString("display_result", resolution + " / game config sync disabled").apply();
         Intent launch = new Intent(this, XServerDisplayActivity.class);
         launch.putExtra("container_id", selected.id);
         launch.putExtra("exec_path", exe.getAbsolutePath());
         launch.putExtra("dbc14_mode", true);
         launch.putExtra("dbc14_touch", config.getBoolean("touch", true));
+        launch.putExtra("dbc14_fit_window", config.getBoolean("fit_window", true));
         drawerLayout.closeDrawer(GravityCompat.START);
         startActivity(launch);
     }
@@ -155,6 +164,11 @@ Path("app/src/main/java/com/winlator/DBC14HomeFragment.java").write_text(
     encoding="utf-8"
 )
 
+Path("app/src/main/java/com/winlator/DBC14DisplayFix.java").write_text(
+    (Path(__file__).resolve().parent / "launcher" / "DBC14DisplayFix.java").read_text(encoding="utf-8"),
+    encoding="utf-8"
+)
+
 p = Path("app/src/main/java/com/winlator/XServerDisplayActivity.java")
 s = p.read_text(encoding="utf-8")
 old = '        if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));'
@@ -175,3 +189,7 @@ new = 'if (intent.hasExtra("exec_path") && !intent.getBooleanExtra("dbc14_mode",
 assert s.count(old) == 1
 s=s.replace(old,new)
 p.write_text(s, encoding="utf-8")
+
+replace("app/src/main/java/com/winlator/XServerDisplayActivity.java",
+    'renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));',
+    'renderer.setForceWindowsFullscreen((shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1")) || (getIntent().getBooleanExtra("dbc14_mode", false) && getIntent().getBooleanExtra("dbc14_fit_window", true)));')
