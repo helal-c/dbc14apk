@@ -133,8 +133,70 @@ final class DirectNativeGame implements Closeable {
             if(!socket.exists()||exit(audio)!=null)report.accept("Audio not confirmed; game startup will continue. See native log.");
         }catch(Exception e){report.accept("Audio backend unavailable: "+e.getMessage());}
     }
+    private File copyGraphics(String file,File destination,boolean dll)throws Exception{
+        File tmp=File.createTempFile("direct-gpu-",".tmp",destination.getParentFile());
+        try{
+            try(InputStream in=context.getAssets().open("direct/graphics/"+game.arch+"/"+file);OutputStream out=new FileOutputStream(tmp)){
+                byte[] b=new byte[65536];long total=0;int n;
+                while((n=in.read(b))!=-1){total+=n;if(total>64L*1024*1024)throw new IOException("Graphics asset too large");out.write(b,0,n);}
+            }
+            if(!DirectGameFiles.pe(tmp,dll).equals(game.arch))throw new IOException("Graphics asset architecture mismatch");
+            if(!tmp.renameTo(destination))throw new IOException("Cannot stage graphics asset");
+            return destination;
+        }finally{tmp.delete();}
+    }
+    private boolean verifyDxvk(File wine,File server,File session,Consumer<String> report)throws Exception{
+        if(!context.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION,0x00401000)){
+            report.accept("Vulkan 1.1 feature unavailable; using WineD3D.");
+            return false;
+        }
+        File[] originals=game.root.listFiles();
+        if(originals!=null)for(File f:originals)if(f.getName().equalsIgnoreCase("d3d9.dll")){
+            report.accept("Game-local D3D9 DLL detected; using unchanged WineD3D settings.");return false;
+        }
+        File dir=new File(profile,"drive_c/windows/"+(game.arch.equals("x86")?"syswow64":"system32"));
+        File dxvk=new File(dir,"d3d9.dll");
+        if(!dir.isDirectory()||!dir.getCanonicalPath().startsWith(profile.getCanonicalPath()+"/"))throw new IOException("Private graphics DLL directory unavailable");
+        File original=new File(dir,"d3d9.direct-original.dll");
+        // Keep an original Wine DLL backup; if it is a symlink, preserve the link itself.
+        if(!original.exists()&&dxvk.exists()&&!dxvk.renameTo(original))throw new IOException("Cannot protect original D3D9 DLL");
+        boolean success=false;
+        File gfx=DirectRuntimeAssets.directory(new File(session,"graphics"));
+        try{
+            copyGraphics("d3d9.dll",dxvk,true);
+            File probe=copyGraphics("direct-d3d9-probe.exe",new File(gfx,"direct-d3d9-probe.exe"),false);
+            env.put("WINEDLLOVERRIDES","d3d9=n;winemenubuilder.exe=d;mscoree,mshtml=d");
+            env.put("DXVK_LOG_LEVEL","info");env.put("DXVK_LOG_PATH",gfx.getAbsolutePath());
+            env.put("DXVK_HUD","devinfo,fps,frametimes");
+            env.put("DXVK_STATE_CACHE_PATH",DirectRuntimeAssets.directory(new File(profile,"dxvk-cache")).getAbsolutePath());
+            report.accept("Testing actual DXVK D3D9 device and Present...");
+            checked(wine,90000,"Z:"+probe.getAbsolutePath().replace('/','\\'));
+            File[] logs=gfx.listFiles((d,name)->name.endsWith("_d3d9.log"));
+            if(logs==null||logs.length!=1||logs[0].length()>4*1024*1024)throw new IOException("DXVK log missing");
+            StringBuilder content=new StringBuilder();
+            try(BufferedReader in=new BufferedReader(new FileReader(logs[0]))){String line;while((line=in.readLine())!=null)content.append(line).append('\n');}
+            String text=content.toString().toLowerCase(Locale.ROOT);
+            if(!text.contains("dxvk: v1.10.3")||text.contains("llvmpipe")||text.contains("lavapipe")||text.contains("swiftshader"))
+                throw new IOException("DXVK version or hardware check failed");
+            success=true;
+            report.accept("DXVK D3D9 probe accepted; actual game GPU rendering still needs verification.");
+            return true;
+        }catch(Exception failure){
+            if(stopped)throw failure;
+            report.accept("DXVK test failed; restoring WineD3D: "+failure.getMessage());
+            try{checked(server,12000,"-k");}catch(Exception ignored){}
+            return false;
+        }finally{
+            if(!success){
+                if(dxvk.exists()&&!dxvk.delete())throw new IOException("Cannot remove failed graphics DLL");
+                if(original.exists()&&!original.renameTo(dxvk))throw new IOException("Cannot restore original D3D9 DLL");
+                for(String key:new ArrayList<>(env.keySet()))if(key.startsWith("DXVK_"))env.remove(key);
+                env.put("WINEDLLOVERRIDES","d3d9=b;winemenubuilder.exe=d;mscoree,mshtml=d");
+            }
+        }
+    }
     interface Pair {void ready(int port,String token);}
-    int run(File session,File authority,File socket,byte[] cookie,int width,int height,Consumer<String> report,Pair pair,Runnable playing)throws Exception{
+    int run(File session,File authority,File socket,byte[] cookie,int width,int height,boolean requestDxvk,Consumer<String> report,Pair pair,Runnable playing)throws Exception{
         DirectX11Probe.awaitSize(socket,cookie,width,height);
         File wine=binary("opt/hangover-wine/bin/wine"),server=binary("opt/hangover-wine/bin/wineserver");
         String bin=runtime+"/opt/hangover-wine/bin",lib=runtime+"/opt/hangover-wine/lib";
@@ -157,18 +219,22 @@ final class DirectNativeGame implements Closeable {
         }
         if(!new File(profile,"system.reg").isFile())throw new IOException("Wine profile initialization failed");
         config(width,height);
+        boolean dxvk=requestDxvk&&verifyDxvk(wine,server,session,report);
         installPad();
         int port;
         try(DatagramSocket reserve=new DatagramSocket(0,InetAddress.getByName("127.0.0.1"))){port=reserve.getLocalPort();}
         byte[] token=new byte[16];new SecureRandom().nextBytes(token);
         env.put("DBC14_PAD_PORT",String.valueOf(port));env.put("DBC14_PAD_TOKEN",hex(token));
-        env.put("WINEDLLOVERRIDES","d3d9=b;xinput1_3=n;winemenubuilder.exe=d;mscoree,mshtml=d");
+        env.put("WINEDLLOVERRIDES","d3d9="+(dxvk?"n":"b")+";xinput1_3=n;winemenubuilder.exe=d;mscoree,mshtml=d");
         pair.ready(port,hex(token));
-        report.accept("Launching game in WineD3D baseline at "+width+"x"+height);
+        report.accept("Launching game with "+(dxvk?"DXVK D3D9":"WineD3D")+" at "+width+"x"+height);
         Process p=start(wine,"explorer","/desktop=DBC14,"+width+"x"+height,"Z:"+game.exe.getAbsolutePath().replace('/','\\'));
         playing.run();
         int code=p.waitFor();
         synchronized(this){if(current==p)current=null;}
+        // Explorer can exit before its Windows child. Keep the display alive until
+        // the private wineserver exits or the user stops the session.
+        if(code==0&&!stopped){Process wait=start(server,"-w");code=wait.waitFor();synchronized(this){if(current==wait)current=null;}}
         return code;
     }
     @Override public void close()throws IOException{

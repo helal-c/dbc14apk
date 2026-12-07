@@ -1,0 +1,25 @@
+name: Direct DXVK graphics validation
+on:
+  push:
+    branches: [direct-runtime]
+    paths:
+      - 'direct-runtime/graphics/**'
+      - '.github/workflows/direct-graphics.yml'
+permissions:
+  contents: read
+jobs:
+  graphics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install graphics build dependencies
+        run: sudo apt-get update && sudo apt-get install -y meson ninja-build glslang-tools g++-mingw-w64-i686-posix g++-mingw-w64-x86-64-posix
+      - name: Build pinned DXVK D3D9 and Windows present probes
+        run: bash direct-runtime/graphics/build.sh graphics-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Direct-graphics-validation-only
+          path: graphics-test/
+          if-no-files-found: error
+          retention-days: 7

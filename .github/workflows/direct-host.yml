@@ -10,6 +10,8 @@ on:
       - 'direct-runtime/host_session.py'
       - 'direct-runtime/direct.py'
       - 'direct-runtime/display_config.py'
+      - 'direct-runtime/graphics/**'
+      - 'direct-runtime/verify_native_apk.py'
       - 'direct-runtime/android/**'
       - '.github/workflows/direct-host.yml'
   workflow_dispatch:
@@ -22,6 +24,17 @@ on:
         description: 'Successful Direct native payload Actions run ID (leave empty for host-only tests)'
         type: string
         default: ''
+  workflow_call:
+    inputs:
+      stable_id:
+        type: boolean
+        default: false
+      native_run_id:
+        type: string
+        default: ''
+      same_run_payload:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -69,7 +82,7 @@ jobs:
           i686-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -shared -Wl,--kill-at direct-runtime/input/xinput_bridge.c -lws2_32 -o direct-x11/lorie/src/main/assets/direct/input/x86/xinput1_3.dll
           x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -shared direct-runtime/input/xinput_bridge.c -lws2_32 -o direct-x11/lorie/src/main/assets/direct/input/x64/xinput1_3.dll
       - name: Verify selected native payload run
-        if: inputs.native_run_id != ''
+        if: inputs.native_run_id != '' && !inputs.same_run_payload
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.native_run_id }}
@@ -78,14 +91,19 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > native-run.json
           python -c 'import json; x=json.load(open("native-run.json")); assert x["conclusion"]=="success" and x["head_branch"]=="direct-runtime" and x["path"]==".github/workflows/direct-native-runtime.yml"'
       - uses: actions/download-artifact@v4
-        if: inputs.native_run_id != ''
+        if: inputs.same_run_payload
+        with:
+          name: Direct-native-payload-DEV
+          path: native-payload
+      - uses: actions/download-artifact@v4
+        if: inputs.native_run_id != '' && !inputs.same_run_payload
         with:
           name: Direct-native-payload-DEV
           path: native-payload
           github-token: ${{ github.token }}
           run-id: ${{ inputs.native_run_id }}
       - name: Integrate verified compiled native payload
-        if: inputs.native_run_id != ''
+        if: inputs.native_run_id != '' || inputs.same_run_payload
         env:
           STABLE_ID: ${{ inputs.stable_id }}
         run: |
@@ -98,6 +116,11 @@ jobs:
           mkdir -p direct-x11/lorie-app/src/main/jniLibs/arm64-v8a
           cp -a native-payload/jniLibs/arm64-v8a/. direct-x11/lorie-app/src/main/jniLibs/arm64-v8a/
           cp -a native-payload/assets/direct/. direct-x11/lorie/src/main/assets/direct/
+      - name: Build optional DXVK D3D9 graphics backend from pinned source
+        if: inputs.native_run_id != '' || inputs.same_run_payload
+        run: |
+          sudo apt-get install -y meson ninja-build glslang-tools g++-mingw-w64-i686-posix g++-mingw-w64-x86-64-posix
+          bash direct-runtime/graphics/build.sh direct-x11/lorie/src/main/assets/direct/graphics
       - name: Prepare isolated test key or approved permanent release key
         env:
           STABLE_ID: ${{ inputs.stable_id }}
@@ -109,6 +132,7 @@ jobs:
           key="$RUNNER_TEMP/dbc14-direct-host.p12"
           if [ "$STABLE_ID" = true ]; then
             test "$GITHUB_REF" = refs/heads/direct-runtime
+            test -f native-payload/assets/direct/runtime-manifest.json || { echo "Permanent ID requires a matching complete native payload"; exit 1; }
             test -n "$KEY_B64" && test -n "$OWNER_PASSWORD" && test -n "$EXPECTED_CERT" || { echo 'Permanent signing secrets not configured. Refusing to sign permanent app ID.'; exit 1; }
             printf '%s' "$KEY_B64" | base64 -d > "$key"
             pass="$OWNER_PASSWORD"
@@ -149,7 +173,7 @@ jobs:
           cp direct-runtime/host_session.py direct-runtime/direct.py direct-runtime/display_config.py direct-host-test/
           (cd direct-host-test && sha256sum *.apk *.deb > SHA256SUMS.txt)
       - name: Verify native payload survives APK packaging
-        if: inputs.native_run_id != ''
+        if: inputs.native_run_id != '' || inputs.same_run_payload
         run: python direct-runtime/verify_native_apk.py direct-host-test/DBC14-Direct-Host-DEV.apk
       - name: Preserve exact corresponding source and licenses
         run: |
@@ -160,7 +184,7 @@ jobs:
           tar --exclude='.git' --exclude='.gradle' --exclude='build' --exclude='.cxx' --exclude='*.jks' --exclude='*.p12' -czf direct-host-test/Direct-Host-corresponding-source.tar.gz -C direct-x11 .
       - uses: actions/upload-artifact@v4
         with:
-          name: Direct-Host-DEV-integration-only
+          name: Direct-Android-${{ (inputs.native_run_id != '' || inputs.same_run_payload) && 'combined-DEV-test' || 'host-only-test' }}
           path: direct-host-test/
           if-no-files-found: error
           retention-days: 14

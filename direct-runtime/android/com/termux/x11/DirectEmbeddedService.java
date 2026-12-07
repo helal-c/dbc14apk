@@ -22,7 +22,7 @@ public final class DirectEmbeddedService extends Service {
     private IBinder server;
     private File session;
     private volatile DirectNativeGame nativeGame;
-    private boolean play;
+    private boolean play,dxvk;
     private int renderWidth,renderHeight;
     private final Messenger channel=new Messenger(new Handler(Looper.getMainLooper(),m->{
         if(m.what!=START||m.replyTo==null||closing)return true;
@@ -30,7 +30,7 @@ public final class DirectEmbeddedService extends Service {
         if(server!=null){reply(READY,"Embedded server ready",server);return true;}
         if(started)return true;
         started=true;
-        play=m.getData().getBoolean("play",false);
+        play=m.getData().getBoolean("play",false);dxvk=m.getData().getBoolean("dxvk",false);
         renderWidth=m.getData().getInt("width",1280);renderHeight=m.getData().getInt("height",720);
         new Thread(this::prepare,"direct-embedded-prepare").start();
         return true;
@@ -119,7 +119,7 @@ public final class DirectEmbeddedService extends Service {
                         if(first)new Thread(()->{
                             try{
                                 if(play){
-                                    int code=nativeGame.run(session,auth,socket,cookie,renderWidth,renderHeight,this::report,this::pair,()->main.post(()->reply(PLAYING,"Game process started",null)));
+                                    int code=nativeGame.run(session,auth,socket,cookie,renderWidth,renderHeight,dxvk,this::report,this::pair,()->main.post(()->reply(PLAYING,"Game process started",null)));
                                     main.post(()->reply(FINISHED,"Game process exited: "+code+"; log: "+nativeGame.log.getName(),null));
                                 }else DirectX11Probe.run(socket,cookie,this::report);
                             }catch(Exception e){main.post(()->reply(ERROR,(play?"Game startup: ":"X11 render probe: ")+e.getMessage(),null));}

@@ -4,10 +4,15 @@ on:
     branches: [direct-runtime]
     paths:
       - 'direct-runtime/native/**'
-      - '.github/workflows/direct-native-runtime.yml'
   workflow_dispatch:
+    inputs:
+      stable_id:
+        description: 'Compile the permanent-ID native prefix and build with owner signing secrets'
+        type: boolean
+        default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: direct-native-runtime-dev
   cancel-in-progress: false
@@ -15,6 +20,8 @@ jobs:
   native-build:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    env:
+      DIRECT_APP_ID: ${{ inputs.stable_id && 'com.dbc14.xtremexbd' || 'com.dbc14.xtremexbd.dev' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,7 +37,7 @@ jobs:
           git init termux-recipes
           git -C termux-recipes fetch --depth 1 https://github.com/termux/termux-packages.git 03e9cd534fced86f571412e33e5865575db9566b
           git -C termux-recipes checkout FETCH_HEAD
-          python direct-runtime/native/configure_prefix.py termux-recipes
+          python direct-runtime/native/configure_prefix.py termux-recipes --app-id "$DIRECT_APP_ID"
           mkdir -p native-build-info
           git -C termux-recipes diff > native-build-info/recipe-changes.diff
           git -C termux-recipes rev-parse HEAD > native-build-info/recipe-commit.txt
@@ -44,17 +51,17 @@ jobs:
           printf '%s\n' "$image" > ../native-build-info/builder-image.txt
           docker run --rm --init \
             --security-opt "seccomp=$PWD/scripts/profile.json" \
-            -e CI=true -v "$PWD:/home/builder/termux-packages" \
+            -e CI=true -e DIRECT_APP_ID -v "$PWD:/home/builder/termux-packages" \
             "$image" bash -ec '
-              sudo install -d -m 755 -o builder -g builder /data/data/com.dbc14.xtremexbd.dev/files/usr
-              if [ -L /system ]; then sudo ln -sfn /data/data/com.dbc14.xtremexbd.dev/aosp /system; fi
+              sudo install -d -m 755 -o builder -g builder /data/data/"$DIRECT_APP_ID"/files/usr
+              if [ -L /system ]; then sudo ln -sfn /data/data/"$DIRECT_APP_ID"/aosp /system; fi
               cd /home/builder/termux-packages
               # Never pass -i/-I: every dependency must be built for the same app prefix.
               ./build-package.sh -a aarch64 -j 4 -C -o "$PWD/direct-debs" hangover-wine
             ' 2>&1 | tee ../native-build-info/native-build.log
       - name: Package and inspect actual compiled runtime
         run: |
-          python direct-runtime/native/make_bundle.py termux-recipes/direct-debs native-payload
+          python direct-runtime/native/make_bundle.py termux-recipes/direct-debs native-payload --app-id "$DIRECT_APP_ID"
           cp native-build-info/builder-image.txt native-payload/assets/direct/
           cp native-build-info/recipe-commit.txt native-payload/assets/direct/
           cp native-build-info/recipe-changes.diff native-payload/assets/direct/
@@ -75,3 +82,11 @@ jobs:
           path: native-build-info/
           if-no-files-found: warn
           retention-days: 14
+
+  combined-android:
+    needs: native-build
+    uses: ./.github/workflows/direct-host.yml
+    with:
+      stable_id: ${{ inputs.stable_id || false }}
+      same_run_payload: true
+    secrets: inherit

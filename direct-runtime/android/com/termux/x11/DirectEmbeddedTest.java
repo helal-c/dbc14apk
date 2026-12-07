@@ -9,7 +9,7 @@ import android.widget.*;
 final class DirectEmbeddedTest {
     private final MainActivity activity;
     private final FrameLayout frame;
-    private boolean bound,delivered,play;
+    private boolean bound,delivered,play,dxvk;
     private int renderWidth,renderHeight;
     private Button stop;
     private TextView status;
@@ -21,7 +21,7 @@ final class DirectEmbeddedTest {
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){
             if(!bound)return;
-            try{Message m=Message.obtain(null,DirectEmbeddedService.START);m.replyTo=replies;Bundle options=new Bundle();options.putBoolean("play",play);options.putInt("width",renderWidth);options.putInt("height",renderHeight);m.setData(options);new Messenger(b).send(m);}
+            try{Message m=Message.obtain(null,DirectEmbeddedService.START);m.replyTo=replies;Bundle options=new Bundle();options.putBoolean("play",play);options.putBoolean("dxvk",dxvk);options.putInt("width",renderWidth);options.putInt("height",renderHeight);m.setData(options);new Messenger(b).send(m);}
             catch(RemoteException e){fail("Embedded service disconnected");}
         }
         @Override public void onServiceDisconnected(ComponentName n){if(bound)fail("Embedded display stopped unexpectedly");}
@@ -43,17 +43,23 @@ final class DirectEmbeddedTest {
         else if(m.what==DirectEmbeddedService.REPORT&&status!=null)status.setText(message);
         return true;
     }
-    void start(){startInternal(false,720,false);}
+    void start(){startInternal(false,720,false,false);}
     void play(){
         if(!com.dbc14.direct.DirectRuntimeAssets.available(activity)){Toast.makeText(activity,"Compiled native runtime not present in this test build.",Toast.LENGTH_LONG).show();return;}
         try{com.dbc14.direct.DirectGameFiles.current(activity);}catch(Exception e){Toast.makeText(activity,"Import your legal game ZIP first.",Toast.LENGTH_LONG).show();return;}
+        boolean available;
+        try(java.io.InputStream in=activity.getAssets().open("direct/graphics/x86/d3d9.dll")){available=true;}
+        catch(java.io.IOException e){available=false;}
+        final boolean haveDxvk=available;
+        String[] modes=haveDxvk?new String[]{"Smooth · adaptive 540p (WineD3D)","Balanced · adaptive 720p (WineD3D)","HD · adaptive 1080p (WineD3D)","Stretch fallback · 720p (WineD3D)","Smooth · adaptive 540p (DXVK test)","Balanced · adaptive 720p (DXVK test)"}:
+            new String[]{"Smooth · adaptive 540p","Balanced · adaptive 720p","HD · adaptive 1080p","Stretch fallback · 720p"};
         new android.app.AlertDialog.Builder(activity).setTitle("Direct Engine graphics")
-            .setItems(new String[]{"Smooth · adaptive 540p","Balanced · adaptive 720p","HD · adaptive 1080p","Stretch fallback · 720p"},(d,i)->startInternal(true,new int[]{540,720,1080,720}[i],i==3)).show();
+            .setItems(modes,(d,i)->startInternal(true,new int[]{540,720,1080,720,540,720}[i],i==3,haveDxvk&&i>=4)).show();
     }
-    private void startInternal(boolean game,int height,boolean stretch){
+    private void startInternal(boolean game,int height,boolean stretch,boolean useDxvk){
         if(bound)return;
         if(activity.getLorieView().connected()||activity.service!=null){Toast.makeText(activity,"Close the external X11 session before the embedded test.",Toast.LENGTH_LONG).show();return;}
-        play=game;
+        play=game;dxvk=useDxvk;
         if(game){
             float ratio=stretch?16f/9f:Math.max(1.25f,Math.min(3f,(float)Math.max(frame.getWidth(),1)/Math.max(frame.getHeight(),1)));
             renderHeight=height;renderWidth=Math.round(height*ratio/8)*8;
