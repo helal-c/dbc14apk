@@ -1,0 +1,46 @@
+name: Export the verified Direct test APK
+
+on:
+  push:
+    branches: [direct-runtime]
+    paths: ['.github/workflows/direct-apk-export.yml']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Direct-Android-combined-DEV-test
+          run-id: 47839253799
+          github-token: ${{ github.token }}
+          path: combined
+      - uses: actions/checkout@v4
+        with:
+          ref: 33b3f6da96ece91ba9d02b081852ddf1b501e235
+          path: source
+      - name: Verify and extract the signed APK
+        run: |
+          set -euo pipefail
+          apk=combined/DBC14-Direct-Host-DEV.apk
+          (cd combined && sha256sum --check SHA256SUMS.txt)
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > apk-info.txt
+          grep -q "package: name='com.dbc14.xtremexbd.dev'" apk-info.txt
+          grep -qx 'DXVK_SOURCE_BUILD=success' combined/graphics-status.txt
+          python3 source/direct-runtime/verify_native_apk.py "$apk"
+          cp "$apk" DBC14-Direct-Android-DEV.apk
+          sha256sum DBC14-Direct-Android-DEV.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DBC14-Direct-Android-DEV-APK
+          path: DBC14-Direct-Android-DEV.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
